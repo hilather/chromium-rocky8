@@ -447,6 +447,7 @@ fi
 
 # Stage pre-bootstrapped Rust 1.100 nightly sysroot + Crubit binary from toolchain container
 # and unpack Crubit's runtime support sources (//build/rust/crubit/BUILD.gn -> support/BUILD.gn).
+ln -sf /usr/bin/rustfmt %{toolchain_root}/bin/rustfmt
 mkdir -p third_party/rust-toolchain/crubit/bin \
          third_party/rust-toolchain/crubit/lib/third_party
 tar xf %{SOURCE22} -C third_party/rust-toolchain/crubit/lib/third_party
