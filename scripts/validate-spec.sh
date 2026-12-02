@@ -15,6 +15,7 @@ docker run --rm \
   -e "TYPESCRIPT_VERSION=${TYPESCRIPT_VERSION}" \
   rockylinux:8 \
   bash -euxo pipefail -c '
+    /src/scripts/configure-rocky8-repos.sh
     dnf -q -y install dnf-plugins-core rpm-build desktop-file-utils libappstream-glib
     dnf config-manager --set-enabled powertools
     dnf -q -y module reset nodejs

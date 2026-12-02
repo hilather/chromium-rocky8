@@ -25,9 +25,11 @@ ARG CRUBIT_URL=https://src.fedoraproject.org/repo/pkgs/chromium/crubit.tar.xz/sh
 ENV TOOLCHAIN_ROOT=/opt/chromium-toolchain
 ENV PATH="${TOOLCHAIN_ROOT}/bin:${TOOLCHAIN_ROOT}/rust-sysroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-# 1. Enable PowerTools + nodejs:22 and install stock Rocky 8.10 build dependencies
-#    (EPEL is only enabled momentarily for ccache so Chromium never links EPEL libs.)
-RUN dnf -y install dnf-plugins-core; \
+# 1. Harden Rocky 8 DNF mirrors, enable PowerTools + nodejs:22, and install stock
+#    Rocky 8.10 build dependencies (EPEL is only enabled momentarily for ccache).
+COPY scripts/configure-rocky8-repos.sh /tmp/configure-rocky8-repos.sh
+RUN chmod +x /tmp/configure-rocky8-repos.sh && /tmp/configure-rocky8-repos.sh && rm -f /tmp/configure-rocky8-repos.sh; \
+    dnf -y install dnf-plugins-core; \
     dnf config-manager --set-enabled powertools; \
     dnf -y module reset nodejs; \
     dnf -y module enable nodejs:22; \
@@ -107,7 +109,7 @@ RUN chmod +x /tmp/bootstrap-rust.sh; \
 # 7. Sanity check all toolchain components
 RUN cat /etc/redhat-release; \
     clang --version; \
-    lld --version; \
+    ld.lld --version; \
     node --version; \
     go version; \
     /usr/bin/python3.11 --version; \

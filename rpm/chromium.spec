@@ -18,6 +18,8 @@
 # Fix installation issue caused by hard links in locales
 %define __os_install_post_hardlink %{nil}
 %define _lto_cflags %{nil}
+# Multi-threaded XZ binary RPM compression (compatible with stock EL8 rpm 4.14)
+%define _binary_payload w2T0.xzdio
 %global _default_patch_fuzz 2
 
 %global rust_target %{_arch}-unknown-linux-gnu
@@ -149,6 +151,7 @@ Patch311:       chromium-123-fstack-protector-strong.patch
 Patch316:       chromium-153-clang++-unknown-argument.patch
 Patch318:       memory-allocator-dcheck-assert-fix.patch
 Patch319:       chromium-143-swiftshader-llvm-16.0.patch
+Patch320:       chromium-149-aarch64-log-error.patch
 Patch321:       chromium-151-system-golang.patch
 Patch322:       chromium-151-histograms_xml-build-error.patch
 Patch354:       chromium-142-split-threshold-for-reg-with-hint.patch
@@ -158,14 +161,14 @@ Patch357:       chromium-134-type-mismatch-error.patch
 Patch358:       chromium-rust-clanglib.patch
 
 # Core Rocky Linux 8.10 toolchains (BaseOS / AppStream / PowerTools)
-BuildRequires:  clang >= 22
+BuildRequires:  clang >= 19
 BuildRequires:  clang-tools-extra
 BuildRequires:  compiler-rt
 BuildRequires:  gcc-toolset-14-libatomic-devel
-BuildRequires:  golang >= 1.24
-BuildRequires:  lld >= 22
-BuildRequires:  llvm >= 22
-BuildRequires:  llvm-devel >= 22
+BuildRequires:  golang >= 1.21
+BuildRequires:  lld >= 19
+BuildRequires:  llvm >= 19
+BuildRequires:  llvm-devel >= 19
 BuildRequires:  nodejs >= 1:22
 BuildRequires:  %{chromium_pybin}
 BuildRequires:  rustfmt
@@ -386,6 +389,7 @@ rm -rf build/linux/debian_bullseye_amd64-sysroot/ \
 %patch -P 316 -p1 -b .clang++-unknown-argument
 %patch -P 318 -p1 -b .memory-allocator-dcheck-assert-fix
 %patch -P 319 -p1 -b .swiftshader-llvm-16.0
+%patch -P 320 -p1 -b .aarch64-log-error
 %patch -P 321 -p1 -b .system-golang
 %patch -P 322 -p1 -b .histograms_xml-build-error
 %patch -P 354 -p1 -b .split-threshold-for-reg-with-hint
@@ -508,6 +512,10 @@ CHROMIUM_CORE_GN_DEFINES+=' is_cfi=false use_thin_lto=false'
 
 %if %{with ccache}
 CHROMIUM_CORE_GN_DEFINES+=' cc_wrapper="ccache"'
+%endif
+
+%if 0%{?chromium_concurrent_links:1}
+CHROMIUM_CORE_GN_DEFINES+=' concurrent_links=%{chromium_concurrent_links}'
 %endif
 
 CHROMIUM_CORE_GN_DEFINES+=' is_clang=true'
@@ -691,6 +699,9 @@ mkdir -p %{buildroot}%{_datadir}/gnome-control-center/default-apps
 cp -a %{SOURCE9} %{buildroot}%{_datadir}/gnome-control-center/default-apps/
 
 cp -a %{SOURCE1} ./README.rocky8
+
+# Free intermediate object files (~25+ GB) before RPM payload compression
+rm -rf %{chromebuilddir}/obj %{chromebuilddir}/thinlto-cache || :
 
 %post
 if selinuxenabled; then

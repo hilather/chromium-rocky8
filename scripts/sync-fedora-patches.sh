@@ -36,6 +36,7 @@ PATCHES=(
   "chromium-153-clang++-unknown-argument.patch"
   "memory-allocator-dcheck-assert-fix.patch"
   "chromium-143-swiftshader-llvm-16.0.patch"
+  "chromium-149-aarch64-log-error.patch"
   "chromium-151-system-golang.patch"
   "chromium-151-histograms_xml-build-error.patch"
   "chromium-142-split-threshold-for-reg-with-hint.patch"

@@ -28,9 +28,11 @@ docker run --rm \
   --platform "${DOCKER_PLATFORM}" \
   --ulimit nofile=4096:65536 \
   -v "${RPM_DIR}:/rpms:ro" \
+  -v "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/configure-rocky8-repos.sh:/configure-rocky8-repos.sh:ro" \
   -e "TARGET_ARCH=${TARGET_ARCH}" \
   rockylinux:8 \
   bash -euxo pipefail -c '
+    /configure-rocky8-repos.sh
     echo "--- 1. Verify expected packages exist (${TARGET_ARCH}) ---"
     ls -la /rpms/chromium-[0-9]*.el8."${TARGET_ARCH}".rpm \
            /rpms/chromium-common-*.el8."${TARGET_ARCH}".rpm \

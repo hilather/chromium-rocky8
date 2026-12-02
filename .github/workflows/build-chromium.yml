@@ -35,7 +35,7 @@ on:
           - '1'
           - '0'
       force_build:
-        description: 'Build even if a GitHub Release for this version already exists'
+        description: 'Build even if a complete GitHub Release for this version already exists'
         required: false
         default: false
         type: boolean
@@ -44,13 +44,19 @@ on:
         required: false
         default: true
         type: boolean
+      continuation_pass:
+        description: 'Internal warm-ccache continuation counter (1..5)'
+        required: false
+        default: '1'
+        type: string
 
 permissions:
   contents: write
+  actions: write
   packages: read
 
 concurrency:
-  group: build-chromium-${{ inputs.chromium_version || 'latest' }}
+  group: build-chromium-${{ inputs.chromium_version || 'latest' }}-${{ inputs.architectures || 'all' }}
   cancel-in-progress: false
 
 jobs:
@@ -63,6 +69,7 @@ jobs:
       should_build: ${{ steps.resolve.outputs.should_build }}
       toolchain_image: ${{ steps.resolve.outputs.toolchain_image }}
       matrix: ${{ steps.resolve.outputs.matrix }}
+      pass: ${{ steps.resolve.outputs.pass }}
     steps:
       - uses: actions/checkout@v4
 
@@ -78,6 +85,7 @@ jobs:
           rel="${{ inputs.chromium_release || '' }}"
           [ -n "${rel}" ] || rel="${CHROMIUM_RELEASE}"
           req_arches="${{ inputs.architectures || 'all' }}"
+          pass="${{ inputs.continuation_pass || '1' }}"
 
           if [ "${req_version}" = "latest" ]; then
             ver="$(./scripts/check-latest-version.sh)"
@@ -87,24 +95,36 @@ jobs:
 
           tag="v${ver}-${rel}"
           should_build="true"
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ inputs.force_build }}" != "true" ]; then
-            if gh release view "${tag}" >/dev/null 2>&1; then
-              echo "Release ${tag} already exists; skipping scheduled build."
-              should_build="false"
-            fi
+
+          # Check which architectures still need RPMs on the release (unless force_build=true)
+          existing_assets=""
+          if [ "${{ inputs.force_build }}" != "true" ] && gh release view "${tag}" >/dev/null 2>&1; then
+            existing_assets="$(gh release view "${tag}" --json assets --jq '.assets[].name' || true)"
           fi
 
-          matrix="$(python3 - "${req_arches}" <<'PYEOF'
+          matrix="$(python3 - "${req_arches}" "${existing_assets}" <<'PYEOF'
           import json, os, sys
           arches = sys.argv[1]
+          existing = set(sys.argv[2].splitlines())
           entries = []
-          if arches in ("all", "x86_64"):
+
+          def has_all_rpms(arch):
+              return any(a.startswith("chromium-common-") and a.endswith(f".el8.{arch}.rpm") for a in existing) and \
+                     any(a.startswith("chromium-headless-") and a.endswith(f".el8.{arch}.rpm") for a in existing) and \
+                     any(a.startswith("chromium-") and not a.startswith("chromium-common-") and not a.startswith("chromium-headless-") and a.endswith(f".el8.{arch}.rpm") for a in existing)
+
+          if arches in ("all", "x86_64") and not has_all_rpms("x86_64"):
               entries.append({"arch": "x86_64", "platform": "linux/amd64", "tag_suffix": "amd64", "runner": os.environ["RUNNER_X86_64"]})
-          if arches in ("all", "aarch64"):
+          if arches in ("all", "aarch64") and not has_all_rpms("aarch64"):
               entries.append({"arch": "aarch64", "platform": "linux/arm64", "tag_suffix": "arm64", "runner": os.environ["RUNNER_ARM64"]})
           print(json.dumps({"include": entries}))
           PYEOF
           )"
+
+          if [ "${matrix}" = '{"include": []}' ]; then
+            echo "All requested architecture RPMs already exist on release ${tag}; skipping build."
+            should_build="false"
+          fi
 
           owner_lc="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           {
@@ -113,35 +133,51 @@ jobs:
             echo "should_build=${should_build}"
             echo "toolchain_image=ghcr.io/${owner_lc}/chromium-rocky8-toolchain"
             echo "matrix=${matrix}"
+            echo "pass=${pass}"
           } >> "${GITHUB_OUTPUT}"
 
-          echo "Resolved target: chromium-${ver}-${rel}.el8 (should_build=${should_build}, arches=${req_arches})"
+          echo "Resolved target: chromium-${ver}-${rel}.el8 (pass=${pass}, should_build=${should_build}, matrix=${matrix})"
 
   build-rpms:
-    name: Build & Smoke-Test Rocky 8 RPMs (${{ matrix.arch }})
+    name: Build & Smoke-Test Rocky 8 RPMs (${{ matrix.arch }}, pass ${{ needs.resolve-version.outputs.pass }})
     needs: resolve-version
     if: needs.resolve-version.outputs.should_build == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.resolve-version.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 360
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prepare disk space and swap on GitHub-hosted runner
+      - name: Free disk space and configure swap on GitHub-hosted runner
         if: runner.environment == 'github-hosted'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost || true
+          docker system prune -af || true
           mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
           if [ "${mem_kb}" -lt 24000000 ] && [ ! -f /swapfile-chromium ]; then
-            sudo fallocate -l 16G /swapfile-chromium || sudo dd if=/dev/zero of=/swapfile-chromium bs=1M count=16384
+            sudo fallocate -l 12G /swapfile-chromium || sudo dd if=/dev/zero of=/swapfile-chromium bs=1M count=12288
             sudo chmod 600 /swapfile-chromium
             sudo mkswap /swapfile-chromium
             sudo swapon /swapfile-chromium
           fi
           free -h
           df -h
+
+      - name: Restore ccache (${{ matrix.arch }})
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache-${{ matrix.arch }}
+          key: ccache-${{ matrix.arch }}-${{ needs.resolve-version.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-${{ matrix.arch }}-${{ needs.resolve-version.outputs.version }}-
+            ccache-${{ matrix.arch }}-
 
       - name: Log in to GitHub Container Registry (with retries)
         env:
@@ -155,78 +191,131 @@ jobs:
           done
           exit 1
 
-      - name: Pull Rocky Linux 8 toolchain image (${{ matrix.arch }})
+      - name: Pull Rocky Linux 8 toolchain image (${{ matrix.arch }}, with retries)
         run: |
-          docker pull --platform "${{ matrix.platform }}" \
-            "${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}"
+          img="${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}"
+          for attempt in 1 2 3 4 5; do
+            if docker pull --platform "${{ matrix.platform }}" "${img}"; then
+              exit 0
+            fi
+            echo "Pull attempt ${attempt} failed; retrying in $((attempt * 5))s..."
+            sleep $((attempt * 5))
+          done
+          exit 1
 
       - name: Fetch and verify Chromium & TypeScript sources
         env:
           TOOLCHAIN_IMAGE: ${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}
+          SOURCES_CACHE_DIR: ${{ runner.temp }}/sources-cache
         run: |
           ./scripts/fetch-sources.sh "${{ needs.resolve-version.outputs.version }}"
 
       - name: Build chromium, chromium-common, and chromium-headless RPMs (${{ matrix.arch }})
+        id: rpmbuild
         env:
           TARGET_ARCH: ${{ matrix.arch }}
           TOOLCHAIN_IMAGE: ${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}
+          SOURCES_CACHE_DIR: ${{ runner.temp }}/sources-cache
+          CCACHE_DIR: ${{ runner.temp }}/ccache-${{ matrix.arch }}
+          CCACHE_MAXSIZE: 8G
           CHROMIUM_VERSION_OVERRIDE: ${{ needs.resolve-version.outputs.version }}
           CHROMIUM_RELEASE_OVERRIDE: ${{ needs.resolve-version.outputs.release }}
         run: |
           if [ "${{ inputs.enable_cfi || 'auto' }}" != "auto" ]; then
             export CHROMIUM_ENABLE_CFI="${{ inputs.enable_cfi }}"
           fi
-          ./scripts/build-rpms.sh
+          # Stop cleanly at 290m (before GitHub's 360m hard timeout) so ccache is always saved
+          # and a warm-cache continuation pass can finish any remaining targets automatically.
+          set +e
+          timeout --signal=TERM --kill-after=2m 290m ./scripts/build-rpms.sh
+          rc=$?
+          set -e
+          if [ "${rc}" -eq 0 ]; then
+            echo "status=built" >> "${GITHUB_OUTPUT}"
+          elif [ "${rc}" -eq 124 ] || [ "${rc}" -eq 143 ]; then
+            echo "Reached 290m soft timeout on pass ${{ needs.resolve-version.outputs.pass }}; saving warm ccache for automatic continuation."
+            mkdir -p state
+            echo "${{ matrix.arch }}" > "state/continue-${{ matrix.arch }}"
+            echo "status=timed_out" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Build failed with exit code ${rc}" >&2
+            exit "${rc}"
+          fi
+
+      - name: Save ccache (${{ matrix.arch }})
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache-${{ matrix.arch }}
+          key: ccache-${{ matrix.arch }}-${{ needs.resolve-version.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Smoke-test built RPMs in clean rockylinux:8 (${{ matrix.arch }})
+        if: steps.rpmbuild.outputs.status == 'built'
         run: |
           ./scripts/smoke-test-rpms.sh dist/rpms "${{ matrix.arch }}"
 
-      - name: Upload built RPMs as workflow artifact (${{ matrix.arch }})
+      - name: Upload built RPMs artifact (${{ matrix.arch }})
+        if: steps.rpmbuild.outputs.status == 'built'
         uses: actions/upload-artifact@v4
         with:
           name: rpms-${{ matrix.arch }}
           path: |
             dist/rpms/*.rpm
-            dist/srpms/*.src.rpm
           retention-days: 30
 
+      - name: Upload continuation marker (${{ matrix.arch }})
+        if: steps.rpmbuild.outputs.status == 'timed_out'
+        uses: actions/upload-artifact@v4
+        with:
+          name: continue-${{ matrix.arch }}
+          path: state/continue-${{ matrix.arch }}
+          retention-days: 3
+
   release:
-    name: Cut GitHub Release with Pre-Built RPMs
+    name: Cut / Update GitHub Release with Pre-Built RPMs
     needs: [resolve-version, build-rpms]
     if: |
+      always() &&
       needs.resolve-version.outputs.should_build == 'true' &&
       (github.event_name == 'schedule' || inputs.publish_release == true)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all architecture RPM artifacts
+      - name: Download built RPM artifacts (if any finished in this pass)
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           pattern: rpms-*
           path: release-assets
           merge-multiple: true
 
-      - name: Stage release files and generate SHA256SUMS
-        run: |
-          mkdir -p release-final
-          cp -av release-assets/rpms/*.rpm release-final/
-          # Keep one copy of the architecture-independent SRPM
-          cp -av release-assets/srpms/*.src.rpm release-final/
-          (
-            cd release-final
-            sha256sum *.rpm > SHA256SUMS
-            cat SHA256SUMS
-          )
-
-      - name: Create or update GitHub Release
+      - name: Publish or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if ! compgen -G "release-assets/*.rpm" >/dev/null && ! compgen -G "release-assets/rpms/*.rpm" >/dev/null; then
+            echo "No completed RPM artifacts in this pass yet; skipping release upload until continuation finishes."
+            exit 0
+          fi
+
           ver="${{ needs.resolve-version.outputs.version }}"
           rel="${{ needs.resolve-version.outputs.release }}"
           tag="v${ver}-${rel}"
+
+          mkdir -p release-final
+          find release-assets -name "*.rpm" -exec cp -av {} release-final/ \;
+
+          # Pull any previously uploaded arch RPMs on this release so SHA256SUMS covers all arches
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release download "${tag}" --pattern "*.rpm" --dir release-final --skip-existing || true
+          fi
+
+          (
+            cd release-final
+            sha256sum *.rpm | sort -k2 > SHA256SUMS
+            cat SHA256SUMS
+          )
 
           cat > /tmp/release-notes.md <<EOF
           ## Chromium ${ver} for Rocky Linux 8 (x86_64 & aarch64)
@@ -249,13 +338,74 @@ jobs:
           EOF
           sed -i 's/^          //' /tmp/release-notes.md
 
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            gh release upload "${tag}" release-final/*.rpm release-final/SHA256SUMS --clobber
-            gh release edit "${tag}" --notes-file /tmp/release-notes.md
-          else
-            gh release create "${tag}" \
-              release-final/*.rpm \
-              release-final/SHA256SUMS \
-              --title "Chromium ${ver} (Rocky Linux 8 x86_64 + aarch64)" \
-              --notes-file /tmp/release-notes.md
+          for attempt in 1 2 3 4 5; do
+            if gh release view "${tag}" >/dev/null 2>&1; then
+              if gh release upload "${tag}" release-final/*.rpm release-final/SHA256SUMS --clobber && \
+                 gh release edit "${tag}" --notes-file /tmp/release-notes.md; then
+                exit 0
+              fi
+            else
+              if gh release create "${tag}" \
+                   release-final/*.rpm \
+                   release-final/SHA256SUMS \
+                   --title "Chromium ${ver} (Rocky Linux 8 x86_64 + aarch64)" \
+                   --notes-file /tmp/release-notes.md; then
+                exit 0
+              fi
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+  auto-continue:
+    name: Schedule Warm-Cache Continuation (if needed)
+    needs: [resolve-version, build-rpms, release]
+    if: always() && needs.resolve-version.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download continuation markers
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: continue-*
+          path: continue-markers
+          merge-multiple: true
+
+      - name: Dispatch next warm-ccache pass if needed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! compgen -G "continue-markers/continue-*" >/dev/null; then
+            echo "No continuation markers present; all requested builds finished or failed explicitly."
+            exit 0
           fi
+
+          cur_pass="${{ needs.resolve-version.outputs.pass }}"
+          next_pass=$((cur_pass + 1))
+          if [ "${next_pass}" -gt 5 ]; then
+            echo "ERROR: Exceeded maximum warm-cache continuation passes (5)." >&2
+            exit 1
+          fi
+
+          pending=()
+          for f in continue-markers/continue-*; do
+            pending+=("$(cat "$f")")
+          done
+          if [ "${#pending[@]}" -eq 2 ]; then
+            next_arches="all"
+          else
+            next_arches="${pending[0]}"
+          fi
+
+          echo "Dispatching warm-ccache continuation pass ${next_pass} for architectures=${next_arches}..."
+          gh workflow run build-chromium.yml \
+            --ref "${GITHUB_REF_NAME}" \
+            -f chromium_version="${{ needs.resolve-version.outputs.version }}" \
+            -f chromium_release="${{ needs.resolve-version.outputs.release }}" \
+            -f architectures="${next_arches}" \
+            -f enable_cfi="${{ inputs.enable_cfi || 'auto' }}" \
+            -f force_build="false" \
+            -f publish_release="${{ inputs.publish_release != false }}" \
+            -f continuation_pass="${next_pass}"

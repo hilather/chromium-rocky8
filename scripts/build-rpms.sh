@@ -33,10 +33,12 @@ CACHE_DIR="${SOURCES_CACHE_DIR:-${REPO_ROOT}/sources-cache}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
 WORK_DIR="${BUILD_WORK_DIR:-${REPO_ROOT}/build/rpmbuild-${TARGET_ARCH}}"
 CCACHE_DIR="${CCACHE_DIR:-}"
+BUILD_SRPM="${CHROMIUM_BUILD_SRPM:-0}"
+
+mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
 
 # Auto-detect RAM to decide safe CFI/ThinLTO default (>= 32 GB enables CFI)
 if [ -z "${CHROMIUM_ENABLE_CFI:-}" ]; then
-  mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
   if [ "${mem_kb}" -ge 31000000 ]; then
     CHROMIUM_ENABLE_CFI=1
   else
@@ -44,11 +46,25 @@ if [ -z "${CHROMIUM_ENABLE_CFI:-}" ]; then
   fi
 fi
 
-CHROMIUM_JOBS="${CHROMIUM_JOBS:-$(nproc)}"
-EXTRA_RPMBUILD_ARGS=()
+# Prevent ld.lld OOM kills on <= 24 GB RAM hosts by serializing heavy link steps
+if [ -z "${CHROMIUM_CONCURRENT_LINKS:-}" ]; then
+  if [ "${mem_kb}" -gt 0 ] && [ "${mem_kb}" -lt 24000000 ]; then
+    CHROMIUM_CONCURRENT_LINKS=1
+  fi
+fi
 
+CHROMIUM_JOBS="${CHROMIUM_JOBS:-$(nproc)}"
+RPMBUILD_MODE="-bb"
+if [ "${BUILD_SRPM}" = "1" ]; then
+  RPMBUILD_MODE="-ba"
+fi
+
+EXTRA_RPMBUILD_ARGS=()
 if [ "${CHROMIUM_ENABLE_CFI}" = "1" ]; then
   EXTRA_RPMBUILD_ARGS+=(--with cfi)
+fi
+if [ -n "${CHROMIUM_CONCURRENT_LINKS:-}" ]; then
+  EXTRA_RPMBUILD_ARGS+=(--define "chromium_concurrent_links ${CHROMIUM_CONCURRENT_LINKS}")
 fi
 if [ "${CHROMIUM_WITH_CHROMEDRIVER:-0}" = "1" ]; then
   EXTRA_RPMBUILD_ARGS+=(--with chromedriver)
@@ -76,19 +92,31 @@ fi
 mkdir -p "${WORK_DIR}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "${OUT_DIR}"/{rpms,srpms}
 
 echo "=== Building Chromium ${VERSION}-${RELEASE} for Rocky Linux 8 (${TARGET_ARCH}) ==="
-echo "  Platform        : ${DOCKER_PLATFORM}"
-echo "  Toolchain image : ${TOOLCHAIN_IMAGE}"
-echo "  Parallel jobs   : ${CHROMIUM_JOBS}"
-echo "  CFI / ThinLTO   : ${CHROMIUM_ENABLE_CFI}"
-echo "  Output dir      : ${OUT_DIR}"
+echo "  Platform         : ${DOCKER_PLATFORM}"
+echo "  Toolchain image  : ${TOOLCHAIN_IMAGE}"
+echo "  Parallel jobs    : ${CHROMIUM_JOBS}"
+echo "  Concurrent links : ${CHROMIUM_CONCURRENT_LINKS:-auto}"
+echo "  CFI / ThinLTO    : ${CHROMIUM_ENABLE_CFI}"
+echo "  Build SRPM       : ${BUILD_SRPM}"
+echo "  ccache dir       : ${CCACHE_DIR:-disabled}"
+echo "  Output dir       : ${OUT_DIR}"
 
 docker run --rm \
   --platform "${DOCKER_PLATFORM}" \
   --ulimit nofile=4096:65536 \
   "${DOCKER_VOLUMES[@]}" \
   -e "CCACHE_DIR=/ccache" \
+  -e "CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-10G}" \
+  -e "CCACHE_COMPRESS=1" \
+  -e "CCACHE_SLOPPINESS=include_file_mtime,time_macros" \
+  -e "CCACHE_BASEDIR=/rpmbuild/BUILD" \
+  -e "CCACHE_NOHASHDIR=true" \
   "${TOOLCHAIN_IMAGE}" \
   bash -euxo pipefail -c '
+    if [ -n "'"${CCACHE_DIR}"'" ]; then
+      ccache --zero-stats || true
+    fi
+
     cp -a /src/rpm/chromium.spec /rpmbuild/SPECS/
     cp -a /src/rpm/sources/* /rpmbuild/SOURCES/
     cp -a /src/rpm/patches/*.patch /rpmbuild/SOURCES/
@@ -96,7 +124,7 @@ docker run --rm \
     ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'.tar.gz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'-vendor.tar.gz" /rpmbuild/SOURCES/
 
-    rpmbuild -ba /rpmbuild/SPECS/chromium.spec \
+    rpmbuild '"${RPMBUILD_MODE}"' /rpmbuild/SPECS/chromium.spec \
       --define "_topdir /rpmbuild" \
       --define "chromium_version '"${VERSION}"'" \
       --define "chromium_release '"${RELEASE}"'" \
@@ -104,9 +132,15 @@ docker run --rm \
       --define "chromium_jobs '"${CHROMIUM_JOBS}"'" \
       '"${EXTRA_RPMBUILD_ARGS[*]:-}"'
 
+    if [ -n "'"${CCACHE_DIR}"'" ]; then
+      ccache --show-stats || true
+    fi
+
     cp -av /rpmbuild/RPMS/'"${TARGET_ARCH}"'/*.rpm /out/rpms/
-    cp -av /rpmbuild/SRPMS/*.src.rpm /out/srpms/
+    if compgen -G "/rpmbuild/SRPMS/*.src.rpm" >/dev/null; then
+      cp -av /rpmbuild/SRPMS/*.src.rpm /out/srpms/
+    fi
   '
 
 echo "=== Build complete (${TARGET_ARCH}) ==="
-ls -lh "${OUT_DIR}/rpms" "${OUT_DIR}/srpms"
+ls -lh "${OUT_DIR}/rpms"

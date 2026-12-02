@@ -21,7 +21,7 @@ BASE_URL="https://github.com/${CHROMIUM_TARBALL_REPO}/releases/download/${VERSIO
 
 echo "=== Fetching Chromium ${VERSION} source tarball ==="
 if [ ! -f "${CACHE_DIR}/${TARBALL_NAME}" ]; then
-  curl -fL --retry 3 --retry-delay 5 \
+  curl -fL --retry 5 --retry-delay 5 \
     "${BASE_URL}/${TARBALL_NAME}" \
     -o "${CACHE_DIR}/${TARBALL_NAME}.part"
   mv "${CACHE_DIR}/${TARBALL_NAME}.part" "${CACHE_DIR}/${TARBALL_NAME}"
@@ -49,7 +49,7 @@ TS_VENDOR="TypeScript-${TYPESCRIPT_VERSION}-vendor.tar.gz"
 
 echo "=== Fetching TypeScript ${TYPESCRIPT_VERSION} sources ==="
 if [ ! -f "${CACHE_DIR}/${TS_TARBALL}" ]; then
-  curl -fL --retry 3 --retry-delay 5 \
+  curl -fL --retry 5 --retry-delay 5 \
     "https://github.com/microsoft/TypeScript/archive/refs/tags/v${TYPESCRIPT_VERSION}.tar.gz" \
     -o "${CACHE_DIR}/${TS_TARBALL}.part"
   mv "${CACHE_DIR}/${TS_TARBALL}.part" "${CACHE_DIR}/${TS_TARBALL}"
