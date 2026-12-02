@@ -50,6 +50,8 @@ fi
 if [ -z "${CHROMIUM_CONCURRENT_LINKS:-}" ]; then
   if [ "${mem_kb}" -gt 0 ] && [ "${mem_kb}" -lt 24000000 ]; then
     CHROMIUM_CONCURRENT_LINKS=1
+  else
+    CHROMIUM_CONCURRENT_LINKS=""
   fi
 fi
 
@@ -59,23 +61,7 @@ if [ "${BUILD_SRPM}" = "1" ]; then
   RPMBUILD_MODE="-ba"
 fi
 
-EXTRA_RPMBUILD_ARGS=()
-if [ "${CHROMIUM_ENABLE_CFI}" = "1" ]; then
-  EXTRA_RPMBUILD_ARGS+=(--with cfi)
-fi
-if [ -n "${CHROMIUM_CONCURRENT_LINKS:-}" ]; then
-  EXTRA_RPMBUILD_ARGS+=(--define "chromium_concurrent_links ${CHROMIUM_CONCURRENT_LINKS}")
-fi
-if [ "${CHROMIUM_WITH_CHROMEDRIVER:-0}" = "1" ]; then
-  EXTRA_RPMBUILD_ARGS+=(--with chromedriver)
-fi
-if [ "${CHROMIUM_WITH_QT5:-0}" = "1" ]; then
-  EXTRA_RPMBUILD_ARGS+=(--with qt5)
-fi
-if [ "${CHROMIUM_WITH_DEBUGINFO:-0}" = "1" ]; then
-  EXTRA_RPMBUILD_ARGS+=(--with debuginfo)
-fi
-
+USE_CCACHE=0
 DOCKER_VOLUMES=(
   -v "${REPO_ROOT}:/src:ro"
   -v "${CACHE_DIR}:/sources-cache:ro"
@@ -86,7 +72,7 @@ DOCKER_VOLUMES=(
 if [ -n "${CCACHE_DIR}" ]; then
   mkdir -p "${CCACHE_DIR}"
   DOCKER_VOLUMES+=(-v "${CCACHE_DIR}:/ccache")
-  EXTRA_RPMBUILD_ARGS+=(--with ccache)
+  USE_CCACHE=1
 fi
 
 mkdir -p "${WORK_DIR}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "${OUT_DIR}"/{rpms,srpms}
@@ -107,6 +93,18 @@ docker run --rm \
   "${DOCKER_VOLUMES[@]}" \
   -e "HOST_UID=$(id -u)" \
   -e "HOST_GID=$(id -g)" \
+  -e "VERSION=${VERSION}" \
+  -e "RELEASE=${RELEASE}" \
+  -e "TYPESCRIPT_VERSION=${TYPESCRIPT_VERSION}" \
+  -e "TARGET_ARCH=${TARGET_ARCH}" \
+  -e "RPMBUILD_MODE=${RPMBUILD_MODE}" \
+  -e "CHROMIUM_JOBS=${CHROMIUM_JOBS}" \
+  -e "CHROMIUM_ENABLE_CFI=${CHROMIUM_ENABLE_CFI}" \
+  -e "CHROMIUM_CONCURRENT_LINKS=${CHROMIUM_CONCURRENT_LINKS}" \
+  -e "CHROMIUM_WITH_CHROMEDRIVER=${CHROMIUM_WITH_CHROMEDRIVER:-0}" \
+  -e "CHROMIUM_WITH_QT5=${CHROMIUM_WITH_QT5:-0}" \
+  -e "CHROMIUM_WITH_DEBUGINFO=${CHROMIUM_WITH_DEBUGINFO:-0}" \
+  -e "USE_CCACHE=${USE_CCACHE}" \
   -e "CCACHE_DIR=/ccache" \
   -e "CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-10G}" \
   -e "CCACHE_COMPRESS=1" \
@@ -115,36 +113,58 @@ docker run --rm \
   -e "CCACHE_NOHASHDIR=true" \
   "${TOOLCHAIN_IMAGE}" \
   bash -euxo pipefail -c '
-    if [ -n "'"${CCACHE_DIR}"'" ]; then
+    if [ "${USE_CCACHE}" = "1" ]; then
       ccache --zero-stats || true
     fi
 
     cp -a /src/rpm/chromium.spec /rpmbuild/SPECS/
     cp -a /src/rpm/sources/* /rpmbuild/SOURCES/
     cp -a /src/rpm/patches/*.patch /rpmbuild/SOURCES/
-    ln -sf "/sources-cache/chromium-'"${VERSION}"'-linux.tar.xz" /rpmbuild/SOURCES/
-    ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'.tar.gz" /rpmbuild/SOURCES/
-    ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'-vendor.tar.gz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/chromium-${VERSION}-linux.tar.xz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/TypeScript-${TYPESCRIPT_VERSION}.tar.gz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/TypeScript-${TYPESCRIPT_VERSION}-vendor.tar.gz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/crubit.tar.xz" /rpmbuild/SOURCES/
 
-    rpmbuild '"${RPMBUILD_MODE}"' /rpmbuild/SPECS/chromium.spec \
-      --define "_topdir /rpmbuild" \
-      --define "chromium_version '"${VERSION}"'" \
-      --define "chromium_release '"${RELEASE}"'" \
-      --define "typescript_version '"${TYPESCRIPT_VERSION}"'" \
-      --define "chromium_jobs '"${CHROMIUM_JOBS}"'" \
-      '"${EXTRA_RPMBUILD_ARGS[*]:-}"'
+    rpmbuild_args=(
+      "${RPMBUILD_MODE}" /rpmbuild/SPECS/chromium.spec
+      --define "_topdir /rpmbuild"
+      --define "chromium_version ${VERSION}"
+      --define "chromium_release ${RELEASE}"
+      --define "typescript_version ${TYPESCRIPT_VERSION}"
+      --define "chromium_jobs ${CHROMIUM_JOBS}"
+    )
 
-    if [ -n "'"${CCACHE_DIR}"'" ]; then
+    if [ "${CHROMIUM_ENABLE_CFI}" = "1" ]; then
+      rpmbuild_args+=(--with cfi)
+    fi
+    if [ -n "${CHROMIUM_CONCURRENT_LINKS}" ]; then
+      rpmbuild_args+=(--define "chromium_concurrent_links ${CHROMIUM_CONCURRENT_LINKS}")
+    fi
+    if [ "${CHROMIUM_WITH_CHROMEDRIVER}" = "1" ]; then
+      rpmbuild_args+=(--with chromedriver)
+    fi
+    if [ "${CHROMIUM_WITH_QT5}" = "1" ]; then
+      rpmbuild_args+=(--with qt5)
+    fi
+    if [ "${CHROMIUM_WITH_DEBUGINFO}" = "1" ]; then
+      rpmbuild_args+=(--with debuginfo)
+    fi
+    if [ "${USE_CCACHE}" = "1" ]; then
+      rpmbuild_args+=(--with ccache)
+    fi
+
+    rpmbuild "${rpmbuild_args[@]}"
+
+    if [ "${USE_CCACHE}" = "1" ]; then
       ccache --show-stats || true
     fi
 
-    cp -av /rpmbuild/RPMS/'"${TARGET_ARCH}"'/*.rpm /out/rpms/
+    cp -av "/rpmbuild/RPMS/${TARGET_ARCH}/"*.rpm /out/rpms/
     if compgen -G "/rpmbuild/SRPMS/*.src.rpm" >/dev/null; then
       cp -av /rpmbuild/SRPMS/*.src.rpm /out/srpms/
     fi
     chown -R "${HOST_UID}:${HOST_GID}" /out
-    if [ -n "'"${CCACHE_DIR}"'" ]; then
+    if [ "${USE_CCACHE}" = "1" ]; then
       chown -R "${HOST_UID}:${HOST_GID}" /ccache || true
     fi
   '
