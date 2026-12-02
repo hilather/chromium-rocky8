@@ -1,0 +1,26 @@
+name: Validate Spec & Scripts
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-scripts:
+    name: ShellCheck Scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run ShellCheck
+        run: |
+          shellcheck -x scripts/*.sh rpm/sources/chromium-browser.sh
+
+  validate-rpm-spec:
+    name: Validate RPM Spec on Rocky Linux 8
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate chromium.spec, metadata, and BuildRequires in rockylinux:8
+        run: |
+          ./scripts/validate-spec.sh

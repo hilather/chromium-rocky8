@@ -1,0 +1,11 @@
+- Built from upstream Chromium source for Rocky Linux 8 (x86_64) following the
+  Fedora Project's rpms/chromium packaging layout.
+
+- Widevine is not a free library and is not shipped in these RPMs.
+  If needed, place libwidevinecdm.so under /usr/lib64/chromium-browser or
+  /opt/google/chrome.
+
+- On Rocky Linux 8, Chromium is built against native glibc 2.28 with bundled
+  libc++ and bundled free FFmpeg codecs (proprietary codecs disabled).
+  VA-API and PipeWire screen sharing are disabled because Rocky Linux 8's
+  libva (2.13) and PipeWire (0.3.6) predate current Chromium API requirements.

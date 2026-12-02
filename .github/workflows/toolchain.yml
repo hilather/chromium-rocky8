@@ -1,0 +1,83 @@
+name: Build Toolchain Image (Rocky 8)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'docker/Dockerfile.toolchain'
+      - 'versions.env'
+      - '.github/workflows/toolchain.yml'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: toolchain-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-toolchain:
+    name: Build & Push Rocky 8 Toolchain Image
+    runs-on: ${{ vars.TOOLCHAIN_RUNNER || vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load versions.env
+        id: versions
+        run: |
+          set -a
+          source versions.env
+          set +a
+          {
+            echo "ninja_version=${NINJA_VERSION}"
+            echo "esbuild_version=${ESBUILD_VERSION}"
+            echo "bindgen_cli_version=${BINDGEN_CLI_VERSION}"
+            echo "rust_hop1_version=${RUST_HOP1_VERSION}"
+            echo "rust_hop2_version=${RUST_HOP2_VERSION}"
+            echo "rust_final_version=${RUST_FINAL_VERSION}"
+            echo "crubit_sha512=${CRUBIT_SHA512}"
+            echo "crubit_url=${CRUBIT_URL}"
+            echo "image=ghcr.io/$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/chromium-rocky8-toolchain"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Free disk space on GitHub-hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push Rocky 8 toolchain image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile.toolchain
+          platforms: linux/amd64
+          push: true
+          ulimits: nofile=4096:65536
+          tags: |
+            ${{ steps.versions.outputs.image }}:latest
+            ${{ steps.versions.outputs.image }}:rust-${{ steps.versions.outputs.rust_final_version }}
+          build-args: |
+            NINJA_VERSION=${{ steps.versions.outputs.ninja_version }}
+            ESBUILD_VERSION=${{ steps.versions.outputs.esbuild_version }}
+            BINDGEN_CLI_VERSION=${{ steps.versions.outputs.bindgen_cli_version }}
+            RUST_HOP1_VERSION=${{ steps.versions.outputs.rust_hop1_version }}
+            RUST_HOP2_VERSION=${{ steps.versions.outputs.rust_hop2_version }}
+            RUST_FINAL_VERSION=${{ steps.versions.outputs.rust_final_version }}
+            CRUBIT_SHA512=${{ steps.versions.outputs.crubit_sha512 }}
+            CRUBIT_URL=${{ steps.versions.outputs.crubit_url }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

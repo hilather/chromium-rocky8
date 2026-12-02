@@ -1,0 +1,21 @@
+# Build artifacts and source tarballs (never commit)
+build/
+out/
+dist/
+rpms/
+srpms/
+sources-cache/
+rpmbuild/
+*.rpm
+*.srpm
+*.tar.xz
+*.tar.gz
+*.tar.zst
+
+# Local environment / editor files
+.env
+.DS_Store
+*.swp
+*~
+__pycache__/
+*.pyc

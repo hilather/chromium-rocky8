@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Build chromium, chromium-common, and chromium-headless RPMs for Rocky Linux 8 x86_64
+# inside the pre-bootstrapped Rocky Linux 8 toolchain container.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../versions.env
+source "${REPO_ROOT}/versions.env"
+
+VERSION="${CHROMIUM_VERSION_OVERRIDE:-${CHROMIUM_VERSION}}"
+if [ "${VERSION}" = "latest" ]; then
+  VERSION="$("${REPO_ROOT}/scripts/check-latest-version.sh")"
+fi
+RELEASE="${CHROMIUM_RELEASE_OVERRIDE:-${CHROMIUM_RELEASE}}"
+TOOLCHAIN_IMAGE="${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}"
+CACHE_DIR="${SOURCES_CACHE_DIR:-${REPO_ROOT}/sources-cache}"
+OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
+WORK_DIR="${BUILD_WORK_DIR:-${REPO_ROOT}/build/rpmbuild}"
+CCACHE_DIR="${CCACHE_DIR:-}"
+
+# Auto-detect RAM to decide safe CFI/ThinLTO default (>= 32 GB enables CFI)
+if [ -z "${CHROMIUM_ENABLE_CFI:-}" ]; then
+  mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+  if [ "${mem_kb}" -ge 31000000 ]; then
+    CHROMIUM_ENABLE_CFI=1
+  else
+    CHROMIUM_ENABLE_CFI=0
+  fi
+fi
+
+CHROMIUM_JOBS="${CHROMIUM_JOBS:-$(nproc)}"
+EXTRA_RPMBUILD_ARGS=()
+
+if [ "${CHROMIUM_ENABLE_CFI}" = "1" ]; then
+  EXTRA_RPMBUILD_ARGS+=(--with cfi)
+fi
+if [ "${CHROMIUM_WITH_CHROMEDRIVER:-0}" = "1" ]; then
+  EXTRA_RPMBUILD_ARGS+=(--with chromedriver)
+fi
+if [ "${CHROMIUM_WITH_QT5:-0}" = "1" ]; then
+  EXTRA_RPMBUILD_ARGS+=(--with qt5)
+fi
+if [ "${CHROMIUM_WITH_DEBUGINFO:-0}" = "1" ]; then
+  EXTRA_RPMBUILD_ARGS+=(--with debuginfo)
+fi
+
+DOCKER_VOLUMES=(
+  -v "${REPO_ROOT}:/src:ro"
+  -v "${CACHE_DIR}:/sources-cache:ro"
+  -v "${WORK_DIR}:/rpmbuild"
+  -v "${OUT_DIR}:/out"
+)
+
+if [ -n "${CCACHE_DIR}" ]; then
+  mkdir -p "${CCACHE_DIR}"
+  DOCKER_VOLUMES+=(-v "${CCACHE_DIR}:/ccache")
+  EXTRA_RPMBUILD_ARGS+=(--with ccache)
+fi
+
+mkdir -p "${WORK_DIR}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "${OUT_DIR}"/{rpms,srpms}
+
+echo "=== Building Chromium ${VERSION}-${RELEASE} for Rocky Linux 8 (x86_64) ==="
+echo "  Toolchain image : ${TOOLCHAIN_IMAGE}"
+echo "  Parallel jobs   : ${CHROMIUM_JOBS}"
+echo "  CFI / ThinLTO   : ${CHROMIUM_ENABLE_CFI}"
+echo "  Output dir      : ${OUT_DIR}"
+
+docker run --rm \
+  --platform linux/amd64 \
+  --ulimit nofile=4096:65536 \
+  "${DOCKER_VOLUMES[@]}" \
+  -e "CCACHE_DIR=/ccache" \
+  "${TOOLCHAIN_IMAGE}" \
+  bash -euxo pipefail -c '
+    cp -a /src/rpm/chromium.spec /rpmbuild/SPECS/
+    cp -a /src/rpm/sources/* /rpmbuild/SOURCES/
+    cp -a /src/rpm/patches/*.patch /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/chromium-'"${VERSION}"'-linux.tar.xz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'.tar.gz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'-vendor.tar.gz" /rpmbuild/SOURCES/
+
+    rpmbuild -ba /rpmbuild/SPECS/chromium.spec \
+      --define "_topdir /rpmbuild" \
+      --define "chromium_version '"${VERSION}"'" \
+      --define "chromium_release '"${RELEASE}"'" \
+      --define "typescript_version '"${TYPESCRIPT_VERSION}"'" \
+      --define "chromium_jobs '"${CHROMIUM_JOBS}"'" \
+      '"${EXTRA_RPMBUILD_ARGS[*]:-}"'
+
+    cp -av /rpmbuild/RPMS/x86_64/*.rpm /out/rpms/
+    cp -av /rpmbuild/SRPMS/*.src.rpm /out/srpms/
+  '
+
+echo "=== Build complete ==="
+ls -lh "${OUT_DIR}/rpms" "${OUT_DIR}/srpms"
