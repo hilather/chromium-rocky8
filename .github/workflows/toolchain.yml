@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'docker/Dockerfile.toolchain'
+      - 'docker/bootstrap-rust.sh'
       - 'versions.env'
       - '.github/workflows/toolchain.yml'
 

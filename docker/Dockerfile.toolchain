@@ -13,6 +13,8 @@
 
 FROM rockylinux:8
 
+SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
+
 ARG NINJA_VERSION=1.13.2
 ARG ESBUILD_VERSION=0.25.0
 ARG BINDGEN_CLI_VERSION=0.71.1
@@ -26,9 +28,8 @@ ENV TOOLCHAIN_ROOT=/opt/chromium-toolchain
 ENV PATH="${TOOLCHAIN_ROOT}/bin:${TOOLCHAIN_ROOT}/rust-sysroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 # 1. Enable PowerTools + nodejs:22 and install stock Rocky 8.10 build dependencies
-#    (EPEL is intentionally NOT enabled globally so linked libraries match stock Rocky 8.)
-RUN set -euxo pipefail; \
-    dnf -y install dnf-plugins-core; \
+#    (EPEL is only enabled momentarily for ccache so Chromium never links EPEL libs.)
+RUN dnf -y install dnf-plugins-core; \
     dnf config-manager --set-enabled powertools; \
     dnf -y module reset nodejs; \
     dnf -y module enable nodejs:22; \
@@ -61,19 +62,18 @@ RUN set -euxo pipefail; \
     mkdir -p "${TOOLCHAIN_ROOT}/bin" "${TOOLCHAIN_ROOT}/rust-sysroot" "${TOOLCHAIN_ROOT}/crubit/bin" "${TOOLCHAIN_ROOT}/crubit/lib"
 
 # 2. Build Ninja 1.13.2 from source
-RUN set -euxo pipefail; \
-    mkdir -p /tmp/build-ninja; \
+RUN mkdir -p /tmp/build-ninja; \
     cd /tmp/build-ninja; \
     curl -fsSL "https://github.com/ninja-build/ninja/archive/refs/tags/v${NINJA_VERSION}.tar.gz" -o ninja.tar.gz; \
     tar xf ninja.tar.gz; \
     cd "ninja-${NINJA_VERSION}"; \
+    source /opt/rh/gcc-toolset-14/enable; \
     /usr/bin/python3.11 configure.py --bootstrap --verbose; \
     install -m 0755 ninja "${TOOLCHAIN_ROOT}/bin/ninja"; \
     rm -rf /tmp/build-ninja
 
-# 3. Build GN from upstream source using GCC Toolset 14 / Clang
-RUN set -euxo pipefail; \
-    mkdir -p /tmp/build-gn; \
+# 3. Build GN from upstream source using GCC Toolset 14
+RUN mkdir -p /tmp/build-gn; \
     cd /tmp/build-gn; \
     git clone --depth=1 https://gn.googlesource.com/gn; \
     cd gn; \
@@ -84,154 +84,36 @@ RUN set -euxo pipefail; \
     rm -rf /tmp/build-gn
 
 # 4. Build esbuild from source using Rocky 8 Go 1.26
-RUN set -euxo pipefail; \
-    GOBIN="${TOOLCHAIN_ROOT}/bin" GOTOOLCHAIN=local \
+RUN GOBIN="${TOOLCHAIN_ROOT}/bin" GOTOOLCHAIN=local \
         go install "github.com/evanw/esbuild/cmd/esbuild@v${ESBUILD_VERSION}"; \
     go clean -cache -modcache
 
 # 5. Build bindgen-cli from source using Rocky 8 Cargo 1.97
-RUN set -euxo pipefail; \
+RUN source /opt/rh/gcc-toolset-14/enable; \
     CARGO_HOME=/tmp/cargo-bindgen \
         cargo install --locked --version "${BINDGEN_CLI_VERSION}" \
         --root "${TOOLCHAIN_ROOT}" bindgen-cli; \
     rm -rf /tmp/cargo-bindgen
 
-# 6. Bootstrap Stage 2 Rust nightly sysroot (1.97.1 -> 1.98 -> 1.99 -> 1.100 nightly)
-#    linked against Rocky Linux 8.10's /usr/bin/llvm-config (LLVM 22.1.8)
-#    and build Crubit (cc_bindings_from_rs) — matches Fedora EPEL 9 methodology.
-RUN set -euxo pipefail; \
-    mkdir -p /tmp/rust-bootstrap; \
-    cd /tmp/rust-bootstrap; \
-    RUST_TARGET="x86_64-unknown-linux-gnu"; \
-    \
-    # --- Hop 1: system rustc (1.97.1) -> 1.98.0 stage 1 ---
-    curl -fsSL "https://static.rust-lang.org/dist/rustc-${RUST_HOP1_VERSION}-src.tar.xz" -o hop1.tar.xz; \
-    tar xf hop1.tar.xz && rm -f hop1.tar.xz; \
-    cat > bootstrap-hop1.toml <<EOF
-change-id = 999999
-[llvm]
-download-ci-llvm = false
-link-shared = true
-[build]
-rustc = "/usr/bin/rustc"
-cargo = "/usr/bin/cargo"
-submodules = false
-locked-deps = true
-vendor = true
-extended = false
-tools = []
-docs = false
-compiler-docs = false
-optimized-compiler-builtins = false
-[rust]
-channel = "stable"
-debuginfo-level = 0
-deny-warnings = false
-[target.${RUST_TARGET}]
-llvm-config = "/usr/bin/llvm-config"
-EOF
-    pushd "rustc-${RUST_HOP1_VERSION}-src"; \
-    /usr/bin/python3.11 x.py build --stage 1 --config /tmp/rust-bootstrap/bootstrap-hop1.toml compiler/rustc library; \
-    popd; \
-    \
-    # --- Hop 2: 1.98.0 stage 1 -> 1.99.1 stage 1 + cargo ---
-    curl -fsSL "https://static.rust-lang.org/dist/rustc-${RUST_HOP2_VERSION}-src.tar.xz" -o hop2.tar.xz; \
-    tar xf hop2.tar.xz && rm -f hop2.tar.xz; \
-    cat > bootstrap-hop2.toml <<EOF
-change-id = 999999
-[llvm]
-download-ci-llvm = false
-link-shared = true
-[build]
-rustc = "/tmp/rust-bootstrap/rustc-${RUST_HOP1_VERSION}-src/build/${RUST_TARGET}/stage1/bin/rustc"
-cargo = "/usr/bin/cargo"
-submodules = false
-locked-deps = true
-vendor = true
-extended = false
-tools = []
-docs = false
-compiler-docs = false
-optimized-compiler-builtins = false
-[rust]
-channel = "stable"
-debuginfo-level = 0
-deny-warnings = false
-[target.${RUST_TARGET}]
-llvm-config = "/usr/bin/llvm-config"
-EOF
-    pushd "rustc-${RUST_HOP2_VERSION}-src"; \
-    /usr/bin/python3.11 x.py build --stage 1 --skip-stage0-validation --config /tmp/rust-bootstrap/bootstrap-hop2.toml compiler/rustc library cargo; \
-    cp -f "build/${RUST_TARGET}/stage1-tools-bin/cargo" "build/${RUST_TARGET}/stage1/bin/cargo"; \
-    popd; \
-    rm -rf "rustc-${RUST_HOP1_VERSION}-src"; \
-    \
-    # --- Final: 1.99.1 stage 1 -> 1.100.0 stage 2 nightly dist sysroot ---
-    STAGE0_RUSTC="/tmp/rust-bootstrap/rustc-${RUST_HOP2_VERSION}-src/build/${RUST_TARGET}/stage1/bin/rustc"; \
-    STAGE0_CARGO="/tmp/rust-bootstrap/rustc-${RUST_HOP2_VERSION}-src/build/${RUST_TARGET}/stage1/bin/cargo"; \
-    curl -fsSL "https://static.rust-lang.org/dist/rustc-${RUST_FINAL_VERSION}-src.tar.xz" -o final.tar.xz; \
-    tar xf final.tar.xz && rm -f final.tar.xz; \
-    cat > bootstrap-final.toml <<EOF
-change-id = 999999
-[llvm]
-download-ci-llvm = false
-link-shared = true
-[build]
-rustc = "${STAGE0_RUSTC}"
-cargo = "${STAGE0_CARGO}"
-submodules = false
-locked-deps = true
-vendor = true
-build-stage = 2
-docs = false
-compiler-docs = false
-extended = false
-tools = []
-optimized-compiler-builtins = false
-[rust]
-channel = "nightly"
-debuginfo-level = 0
-dist-src = false
-deny-warnings = false
-[target.${RUST_TARGET}]
-llvm-config = "/usr/bin/llvm-config"
-EOF
-    pushd "rustc-${RUST_FINAL_VERSION}-src"; \
-    /usr/bin/python3.11 x.py dist --stage 2 --skip-stage0-validation --config /tmp/rust-bootstrap/bootstrap-final.toml rust-std rustc rustc-dev; \
-    for tarball in build/dist/*.tar.xz; do tar xf "$tarball" -C build/dist/; done; \
-    for installer in build/dist/*/install.sh; do bash "$installer" --prefix="${TOOLCHAIN_ROOT}/rust-sysroot" --disable-ldconfig; done; \
-    popd; \
-    \
-    # Link rustfmt and Rocky 8 libclang into custom sysroot for bindgen
-    ln -sf /usr/bin/rustfmt "${TOOLCHAIN_ROOT}/rust-sysroot/bin/rustfmt"; \
-    mkdir -p "${TOOLCHAIN_ROOT}/rust-sysroot/lib64"; \
-    ln -sf /usr/lib64/libclang.so* "${TOOLCHAIN_ROOT}/rust-sysroot/lib64/"; \
-    \
-    # --- Build Crubit (cc_bindings_from_rs) ---
-    curl -fsSL "${CRUBIT_URL}" -o crubit.tar.xz; \
-    echo "${CRUBIT_SHA512}  crubit.tar.xz" | sha512sum -c -; \
-    mkdir -p crubit-src; \
-    tar xf crubit.tar.xz -C crubit-src; \
-    pushd crubit-src/crubit; \
-    RUSTC="${TOOLCHAIN_ROOT}/rust-sysroot/bin/rustc" \
-    RUSTC_BOOTSTRAP=1 \
-    RUSTFLAGS="-Clink-args=-Wl,-z,origin -Clink-args=-Wl,-rpath,\$ORIGIN/../lib" \
-        "${STAGE0_CARGO}" build --offline --locked --release -p cc_bindings_from_rs --bin cc_bindings_from_rs; \
-    cp -a target/release/cc_bindings_from_rs "${TOOLCHAIN_ROOT}/crubit/bin/"; \
-    popd; \
-    cp -a "${TOOLCHAIN_ROOT}/rust-sysroot/lib/"*.so* "${TOOLCHAIN_ROOT}/crubit/lib/"; \
-    cp -an "${TOOLCHAIN_ROOT}/rust-sysroot/lib/rustlib/${RUST_TARGET}/lib/"libstd-*.so "${TOOLCHAIN_ROOT}/crubit/lib/"; \
-    \
-    rm -rf /tmp/rust-bootstrap
+# 6. Bootstrap Stage 2 Rust nightly sysroot and Crubit
+COPY docker/bootstrap-rust.sh /tmp/bootstrap-rust.sh
+RUN chmod +x /tmp/bootstrap-rust.sh; \
+    RUST_HOP1_VERSION="${RUST_HOP1_VERSION}" \
+    RUST_HOP2_VERSION="${RUST_HOP2_VERSION}" \
+    RUST_FINAL_VERSION="${RUST_FINAL_VERSION}" \
+    CRUBIT_SHA512="${CRUBIT_SHA512}" \
+    CRUBIT_URL="${CRUBIT_URL}" \
+    /tmp/bootstrap-rust.sh; \
+    rm -f /tmp/bootstrap-rust.sh
 
 # 7. Sanity check all toolchain components
-RUN set -euxo pipefail; \
-    cat /etc/redhat-release; \
+RUN cat /etc/redhat-release; \
     clang --version; \
     lld --version; \
     node --version; \
     go version; \
     /usr/bin/python3.11 --version; \
+    ccache --version; \
     "${TOOLCHAIN_ROOT}/bin/ninja" --version; \
     "${TOOLCHAIN_ROOT}/bin/gn" --version; \
     "${TOOLCHAIN_ROOT}/bin/esbuild" --version; \
