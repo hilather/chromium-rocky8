@@ -5,7 +5,8 @@
 # found in the LICENSE file.
 
 # Let the wrapped binary know that it has been run through the wrapper.
-export CHROME_WRAPPER="$(readlink -f "$0")"
+CHROME_WRAPPER="$(readlink -f "$0")"
+export CHROME_WRAPPER
 
 HERE="$(dirname "$CHROME_WRAPPER")"
 
@@ -24,6 +25,7 @@ export CHROME_VERSION_EXTRA="Built from source for @@BUILD_TARGET@@"
 export GNOME_DISABLE_CRASH_DIALOG=SET_BY_GOOGLE_CHROME
 
 # Allow users to override system-wide flags with CHROMIUM_USER_FLAGS.
+# shellcheck source=/dev/null
 [[ -f /etc/chromium/chromium.conf ]] && . /etc/chromium/chromium.conf
 CHROMIUM_FLAGS=${CHROMIUM_USER_FLAGS:-$CHROMIUM_FLAGS}
 
@@ -40,4 +42,5 @@ exec < /dev/null
 exec > >(exec cat)
 exec 2> >(exec cat >&2)
 
+# shellcheck disable=SC2086
 exec -a "$0" "$HERE/chromium-browser" $CHROMIUM_FLAGS $CHROMIUM_DISTRO_FLAGS "$@"
