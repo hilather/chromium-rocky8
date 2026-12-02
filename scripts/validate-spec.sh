@@ -50,6 +50,8 @@ reqs = subprocess.check_output([
     "--define", "typescript_version " + os.environ["TYPESCRIPT_VERSION"],
 ], universal_newlines=True).splitlines()
 base = dnf.Base()
+base.conf.read()
+base.conf.substitutions.update_from_etc("/")
 base.read_all_repos()
 base.fill_sack(load_system_repo=False)
 missing = [r for r in reqs if not len(base.sack.query().available().filter(provides=r))]

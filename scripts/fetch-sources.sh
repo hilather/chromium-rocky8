@@ -66,11 +66,15 @@ if [ ! -f "${CACHE_DIR}/${TS_VENDOR}" ]; then
     docker run --rm --ulimit nofile=4096:65536 \
       -v "${tmp_ts}:/work" \
       -v "${CACHE_DIR}:/cache" \
+      -e "HOST_UID=$(id -u)" \
+      -e "HOST_GID=$(id -g)" \
       "${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}" \
       bash -euxo pipefail -c "
         cd /work/TypeScript-${TYPESCRIPT_VERSION}/tsc
         GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org go mod vendor
         tar -czf /cache/${TS_VENDOR} vendor
+        chown \"\${HOST_UID}:\${HOST_GID}\" /cache/${TS_VENDOR}
+        rm -rf /work/TypeScript-${TYPESCRIPT_VERSION}
       "
   elif command -v go >/dev/null 2>&1; then
     (
@@ -86,5 +90,16 @@ else
   echo "Using cached ${CACHE_DIR}/${TS_VENDOR}"
 fi
 
+echo "=== Fetching Crubit runtime support sources ==="
+if [ ! -f "${CACHE_DIR}/crubit.tar.xz" ]; then
+  curl -fL --retry 5 --retry-delay 5 \
+    "${CRUBIT_URL}" \
+    -o "${CACHE_DIR}/crubit.tar.xz.part"
+  echo "${CRUBIT_SHA512}  ${CACHE_DIR}/crubit.tar.xz.part" | sha512sum -c -
+  mv "${CACHE_DIR}/crubit.tar.xz.part" "${CACHE_DIR}/crubit.tar.xz"
+else
+  echo "${CRUBIT_SHA512}  ${CACHE_DIR}/crubit.tar.xz" | sha512sum -c -
+fi
+
 echo "=== Sources ready for Chromium ${VERSION} in ${CACHE_DIR} ==="
-ls -lh "${CACHE_DIR}/${TARBALL_NAME}" "${CACHE_DIR}/${TS_TARBALL}" "${CACHE_DIR}/${TS_VENDOR}"
+ls -lh "${CACHE_DIR}/${TARBALL_NAME}" "${CACHE_DIR}/${TS_TARBALL}" "${CACHE_DIR}/${TS_VENDOR}" "${CACHE_DIR}/crubit.tar.xz"

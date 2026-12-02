@@ -105,6 +105,8 @@ docker run --rm \
   --platform "${DOCKER_PLATFORM}" \
   --ulimit nofile=4096:65536 \
   "${DOCKER_VOLUMES[@]}" \
+  -e "HOST_UID=$(id -u)" \
+  -e "HOST_GID=$(id -g)" \
   -e "CCACHE_DIR=/ccache" \
   -e "CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-10G}" \
   -e "CCACHE_COMPRESS=1" \
@@ -123,6 +125,7 @@ docker run --rm \
     ln -sf "/sources-cache/chromium-'"${VERSION}"'-linux.tar.xz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'.tar.gz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/TypeScript-'"${TYPESCRIPT_VERSION}"'-vendor.tar.gz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/crubit.tar.xz" /rpmbuild/SOURCES/
 
     rpmbuild '"${RPMBUILD_MODE}"' /rpmbuild/SPECS/chromium.spec \
       --define "_topdir /rpmbuild" \
@@ -139,6 +142,10 @@ docker run --rm \
     cp -av /rpmbuild/RPMS/'"${TARGET_ARCH}"'/*.rpm /out/rpms/
     if compgen -G "/rpmbuild/SRPMS/*.src.rpm" >/dev/null; then
       cp -av /rpmbuild/SRPMS/*.src.rpm /out/srpms/
+    fi
+    chown -R "${HOST_UID}:${HOST_GID}" /out
+    if [ -n "'"${CCACHE_DIR}"'" ]; then
+      chown -R "${HOST_UID}:${HOST_GID}" /ccache || true
     fi
   '
 

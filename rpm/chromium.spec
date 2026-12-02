@@ -127,6 +127,7 @@ Source10:       chromium-browser.appdata.xml
 Source11:       master_preferences
 Source14:       TypeScript-%{typescript_version}.tar.gz
 Source15:       TypeScript-%{typescript_version}-vendor.tar.gz
+Source22:       crubit.tar.xz
 
 # Curated Fedora x86_64 + EL8 compatibility patches
 Patch1:         chromium-115-initial_prefs-etc-path.patch
@@ -369,7 +370,9 @@ rm -rf build/linux/debian_bullseye_amd64-sysroot/ \
 %patch -P 10 -p1 -b .set-extension-content-verification-enforce_strict
 %patch -P 20 -p1 -b .disable-font-test
 %patch -P 21 -p1 -b .screen-ai-service
+%if ! %{bundlelibpng}
 %patch -P 23 -p1 -b .build-error-libpng_for_testonly
+%endif
 %patch -P 25 -p1 -b .ftbfs-pipewire-api
 %patch -P 26 -p1 -b .typescript-vendor
 %patch -P 31 -p1 -b .disable-enterprise_companion_integration_tests
@@ -442,8 +445,11 @@ if ! grep -q "check_includes_strict" build/config/BUILDCONFIG.gn; then
     sed -i '1i # Disable gn strict include checking\ncheck_includes_strict = false\n' build/config/BUILDCONFIG.gn
 fi
 
-# Stage pre-bootstrapped Rust 1.100 nightly sysroot + Crubit from toolchain container
-mkdir -p third_party/rust-toolchain/crubit/bin third_party/rust-toolchain/crubit/lib
+# Stage pre-bootstrapped Rust 1.100 nightly sysroot + Crubit binary from toolchain container
+# and unpack Crubit's runtime support sources (//build/rust/crubit/BUILD.gn -> support/BUILD.gn).
+mkdir -p third_party/rust-toolchain/crubit/bin \
+         third_party/rust-toolchain/crubit/lib/third_party
+tar xf %{SOURCE22} -C third_party/rust-toolchain/crubit/lib/third_party
 cp -a %{toolchain_root}/rust-sysroot/* third_party/rust-toolchain/
 cp -a %{toolchain_root}/crubit/bin/cc_bindings_from_rs third_party/rust-toolchain/crubit/bin/
 cp -a %{toolchain_root}/crubit/lib/*.so* third_party/rust-toolchain/crubit/lib/
@@ -560,6 +566,7 @@ CHROMIUM_BROWSER_GN_DEFINES+=' rtc_video_psnr=false'
 CHROMIUM_BROWSER_GN_DEFINES+=' use_gtk=true gtk_version=%{gtk_version}'
 CHROMIUM_BROWSER_GN_DEFINES+=' use_gio=true use_pulseaudio=true'
 CHROMIUM_BROWSER_GN_DEFINES+=' enable_hangout_services_extension=true'
+CHROMIUM_BROWSER_GN_DEFINES+=' enable_remoting=false'
 CHROMIUM_BROWSER_GN_DEFINES+=' enable_widevine=true'
 CHROMIUM_BROWSER_GN_DEFINES+=' use_vaapi=false'
 CHROMIUM_BROWSER_GN_DEFINES+=' rtc_use_pipewire=false rtc_link_pipewire=false'
