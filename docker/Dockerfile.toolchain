@@ -73,9 +73,10 @@ RUN mkdir -p /tmp/build-ninja; \
     rm -rf /tmp/build-ninja
 
 # 3. Build GN from upstream source using GCC Toolset 14
+#    Full clone is required because build/gen.py runs `git describe --match initial-commit`.
 RUN mkdir -p /tmp/build-gn; \
     cd /tmp/build-gn; \
-    git clone --depth=1 https://gn.googlesource.com/gn; \
+    git clone https://gn.googlesource.com/gn; \
     cd gn; \
     source /opt/rh/gcc-toolset-14/enable; \
     /usr/bin/python3.11 build/gen.py; \
