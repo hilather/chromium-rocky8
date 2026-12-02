@@ -79,7 +79,7 @@ RUN mkdir -p /tmp/build-gn; \
     cd gn; \
     source /opt/rh/gcc-toolset-14/enable; \
     CC=gcc CXX=g++ AR=ar /usr/bin/python3.11 build/gen.py --allow-warnings --no-static-libstdc++; \
-    "${TOOLCHAIN_ROOT}/bin/ninja" -C out; \
+    "${TOOLCHAIN_ROOT}/bin/ninja" -C out gn; \
     install -m 0755 out/gn "${TOOLCHAIN_ROOT}/bin/gn"; \
     rm -rf /tmp/build-gn
 
