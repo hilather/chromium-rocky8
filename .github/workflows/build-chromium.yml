@@ -229,6 +229,9 @@ jobs:
           set +e
           timeout --signal=TERM --kill-after=2m 290m ./scripts/build-rpms.sh
           rc=$?
+          docker stop -t 20 "chromium-rpmbuild-${{ matrix.arch }}" >/dev/null 2>&1 || true
+          docker rm -f "chromium-rpmbuild-${{ matrix.arch }}" >/dev/null 2>&1 || true
+          sudo chown -R "$(id -u):$(id -g)" "${{ runner.temp }}/ccache-${{ matrix.arch }}" 2>/dev/null || true
           set -e
           if [ "${rc}" -eq 0 ]; then
             echo "status=built" >> "${GITHUB_OUTPUT}"

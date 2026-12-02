@@ -105,7 +105,7 @@
 # Fancy Ninja build status
 %global build_target() \
 	export NINJA_STATUS="[%2:%f/%t] " ; \
-	ninja -j %{numjobs} -C '%1' '%2'
+	ninja -j %{numjobs} %{?chromium_ninja_extra_args} -C '%1' '%2'
 
 Name:           chromium
 Version:        %{chromium_version}
@@ -160,6 +160,7 @@ Patch355:       chromium-130-hardware_destructive_interference_size.patch
 Patch356:       chromium-141-use_libcxx_modules.patch
 Patch357:       chromium-134-type-mismatch-error.patch
 Patch358:       chromium-rust-clanglib.patch
+Patch359:       chromium-158-el8-aarch64-ifunc.patch
 
 # Core Rocky Linux 8.10 toolchains (BaseOS / AppStream / PowerTools)
 BuildRequires:  clang >= 19
@@ -400,6 +401,7 @@ rm -rf build/linux/debian_bullseye_amd64-sysroot/ \
 %patch -P 356 -p1 -b .disable_use_libcxx_modules
 %patch -P 357 -p1 -b .type-mismatch-error
 %patch -P 358 -p1 -b .rust-clang_lib
+%patch -P 359 -p1 -b .el8-aarch64-ifunc
 
 # Normalize Python shebangs to Rocky 8's Python 3.11
 find . -type f -iname "*.py" -exec sed -i '1s=^#! */usr/bin/\(python\|env python\)[23]\?=#!%{chromium_pybin}=' {} +
@@ -464,18 +466,21 @@ fi
 export PATH="%{toolchain_root}/bin:%{toolchain_root}/rust-sysroot/bin:$PATH"
 
 # Build TypeScript native Go compiler (tsgo) using Rocky 8 Go 1.26 and vendored deps
-tar xf %{SOURCE14}
-tar xf %{SOURCE15} -C TypeScript-%{typescript_version}/tsc
-if [ -f third_party/typescript/linux-amd64/3pp/patches/typescript_native_preview.patch ]; then
-    pushd TypeScript-%{typescript_version}/tsc/internal/bundled/libs
-    patch -p2 < ../../../../../third_party/typescript/linux-amd64/3pp/patches/typescript_native_preview.patch
+if [ ! -x third_party/typescript/linux-amd64/src/lib/tsc ]; then
+    rm -rf TypeScript-%{typescript_version}
+    tar xf %{SOURCE14}
+    tar xf %{SOURCE15} -C TypeScript-%{typescript_version}/tsc
+    if [ -f third_party/typescript/linux-amd64/3pp/patches/typescript_native_preview.patch ]; then
+        pushd TypeScript-%{typescript_version}/tsc/internal/bundled/libs
+        patch -p2 < ../../../../../third_party/typescript/linux-amd64/3pp/patches/typescript_native_preview.patch
+        popd
+    fi
+    pushd TypeScript-%{typescript_version}/tsc
+    GOTOOLCHAIN=local go build -mod=vendor -o tsgo ./cmd/tsgo
     popd
+    mkdir -p third_party/typescript/linux-amd64/src/lib
+    cp -a TypeScript-%{typescript_version}/tsc/tsgo third_party/typescript/linux-amd64/src/lib/tsc
 fi
-pushd TypeScript-%{typescript_version}/tsc
-GOTOOLCHAIN=local go build -mod=vendor -o tsgo ./cmd/tsgo
-popd
-mkdir -p third_party/typescript/linux-amd64/src/lib
-cp -a TypeScript-%{typescript_version}/tsc/tsgo third_party/typescript/linux-amd64/src/lib/tsc
 
 # Compiler and linker flags (override distro GCC flags for Clang)
 FLAGS=' -Wno-deprecated-declarations -Wno-unknown-warning-option -Wno-unused-command-line-argument'
@@ -539,7 +544,7 @@ CHROMIUM_CORE_GN_DEFINES+=' added_rust_stdlib_libs=["addr2line","adler2","gimli"
 CHROMIUM_CORE_GN_DEFINES+=' rust_crubit_root="//third_party/rust-toolchain/crubit/"'
 
 %ifarch aarch64
-CHROMIUM_CORE_GN_DEFINES+=' target_cpu="arm64"'
+CHROMIUM_CORE_GN_DEFINES+=' target_cpu="arm64" arm_control_flow_integrity="pac"'
 %else
 CHROMIUM_CORE_GN_DEFINES+=' target_cpu="x64"'
 %endif
@@ -609,6 +614,10 @@ cp -a buildtools/linux64/gn %{chromebuilddir}/gn
     --args="$CHROMIUM_CORE_GN_DEFINES $CHROMIUM_BROWSER_GN_DEFINES" \
     %{chromebuilddir}
 
+%if 0%{?chromium_custom_targets:1}
+export NINJA_STATUS="[custom:%f/%t] "
+ninja -j %{numjobs} %{?chromium_ninja_extra_args} -C '%{chromebuilddir}' %{chromium_custom_targets}
+%else
 %build_target %{chromebuilddir} chrome
 %build_target %{chromebuilddir} chrome_sandbox
 
@@ -622,6 +631,7 @@ cp -a buildtools/linux64/gn %{chromebuilddir}/gn
 
 %if %{build_chromedriver}
 %build_target %{chromebuilddir} chromedriver
+%endif
 %endif
 
 %install

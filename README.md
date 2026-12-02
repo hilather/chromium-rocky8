@@ -50,6 +50,14 @@ Built packages are written to `dist/rpms/` and `dist/srpms/`.
 ./scripts/smoke-test-rpms.sh dist/rpms
 ```
 
+### 5. Fast Local Pre-Flight CI Check (`x86_64` + `aarch64`)
+
+Before pushing changes to GitHub Actions, validate scripts (`ShellCheck`), `chromium.spec`, Rocky 8 `BuildRequires`, incremental `--short-circuit` `ninja -k 0` smoke targets, and native Clang AST sweeps for both `x86_64` and `aarch64`:
+
+```bash
+./scripts/test-local.sh
+```
+
 ## CI Configuration (GitHub Actions)
 
 1. **Toolchain image:** Run the **Build Toolchain Image** workflow (`.github/workflows/toolchain.yml`) once to publish `ghcr.io/<owner>/chromium-rocky8-toolchain:latest`.

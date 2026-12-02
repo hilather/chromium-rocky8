@@ -1,0 +1,51 @@
+Fix aarch64 PartitionAlloc build against Rocky Linux 8 glibc 2.28 and kernel 4.18 headers.
+
+--- a/base/allocator/partition_allocator/src/partition_alloc/aarch64_support.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/aarch64_support.h
+@@ -16,7 +16,24 @@
+ 
+ #if PA_BUILDFLAG(PA_ARCH_CPU_ARM64) && defined(HAS_HW_CAPS)
+ #include <asm/hwcap.h>
++#if __has_include(<sys/ifunc.h>)
+ #include <sys/ifunc.h>
++#else
++struct __ifunc_arg_t {
++  unsigned long _size;
++  unsigned long _hwcap;
++  unsigned long _hwcap2;
++};
++#ifndef _IFUNC_ARG_HWCAP
++#define _IFUNC_ARG_HWCAP (1ULL << 62)
++#endif
++#endif
++#ifndef HWCAP2_BTI
++#define HWCAP2_BTI (1 << 17)
++#endif
++#ifndef HWCAP2_MTE
++#define HWCAP2_MTE (1 << 18)
++#endif
+ #else
+ struct __ifunc_arg_t;
+ #endif
+--- a/base/allocator/partition_allocator/src/partition_alloc/tagging.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/tagging.cc
+@@ -18,7 +18,9 @@
+ #include <arm_acle.h>
+ #include <asm/hwcap.h>
+ #include <sys/auxv.h>
++#if __has_include(<sys/ifunc.h>)
+ #include <sys/ifunc.h>
++#endif
+ #include <sys/prctl.h>
+ #define PR_SET_TAGGED_ADDR_CTRL 55
+ #define PR_GET_TAGGED_ADDR_CTRL 56
+@@ -41,7 +43,9 @@
+ #define PR_MTE_TCF_MASK (3UL << PR_MTE_TCF_SHIFT)
+ #define PR_MTE_TAG_SHIFT 3
+ #define PR_MTE_TAG_MASK (0xffffUL << PR_MTE_TAG_SHIFT)
++#ifndef HWCAP2_MTE
+ #define HWCAP2_MTE (1 << 18)
++#endif
+ #endif
+ #endif
+ 
