@@ -63,7 +63,7 @@ if [ ! -f "${CACHE_DIR}/${TS_VENDOR}" ]; then
   trap 'rm -rf "${tmp_ts}"' EXIT
   tar xf "${CACHE_DIR}/${TS_TARBALL}" -C "${tmp_ts}"
   if command -v docker >/dev/null 2>&1 && docker image inspect "${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}" >/dev/null 2>&1; then
-    docker run --rm --platform linux/amd64 --ulimit nofile=4096:65536 \
+    docker run --rm --ulimit nofile=4096:65536 \
       -v "${tmp_ts}:/work" \
       -v "${CACHE_DIR}:/cache" \
       "${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}" \

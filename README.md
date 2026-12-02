@@ -1,15 +1,17 @@
 # chromium-rocky8
 
-Build **`chromium`**, **`chromium-common`**, and **`chromium-headless`** RPM packages from source for **Rocky Linux 8 (`x86_64`)**, following the Fedora Project's `rpms/chromium` packaging layout and CI-driven builds.
+Build **`chromium`**, **`chromium-common`**, and **`chromium-headless`** RPM packages from source for **Rocky Linux 8 (`x86_64` and `aarch64` / ARM64)**, following the Fedora Project's `rpms/chromium` packaging layout and cutting GitHub Releases with pre-built RPMs attached.
 
 See [PLAN.md](PLAN.md) for the full technical architecture, Rocky Linux 8.10 dependency audit, and maintenance strategy.
 
-## Packages Produced
+## Packages Produced (per Release)
 
-- `chromium-<version>-<release>.el8.x86_64.rpm` — Full graphical Chromium browser
-- `chromium-common-<version>-<release>.el8.x86_64.rpm` — Shared assets, locales, ANGLE, SwiftShader/Vulkan, ICU, V8 snapshot
-- `chromium-headless-<version>-<release>.el8.x86_64.rpm` — Minimal `headless_shell` binary
+For both `x86_64` and `aarch64` (Apple Silicon / ARM64 Linux containers & VMs):
+- `chromium-<version>-<release>.el8.<arch>.rpm` — Full graphical Chromium browser
+- `chromium-common-<version>-<release>.el8.<arch>.rpm` — Shared assets, locales, ANGLE, SwiftShader/Vulkan, ICU, V8 snapshot
+- `chromium-headless-<version>-<release>.el8.<arch>.rpm` — Minimal `headless_shell` binary
 - `chromium-<version>-<release>.el8.src.rpm` — Reproducible source RPM
+- `SHA256SUMS` — Checksums for all release packages
 
 Optional subpackages (`chromedriver`, `qt5-ui`) are supported via `--with chromedriver` / `--with qt5` RPM build flags and disabled by default.
 

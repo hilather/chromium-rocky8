@@ -112,7 +112,7 @@ Summary:        An open-source web browser built from source for Rocky Linux 8
 License:        BSD-3-Clause AND LGPL-2.1-or-later AND Apache-2.0 AND IJG AND MIT AND GPL-2.0-or-later AND ISC AND OpenSSL AND (MPL-1.1 OR GPL-2.0-only OR LGPL-2.0-only)
 URL:            https://www.chromium.org/Home
 
-ExclusiveArch:  x86_64
+ExclusiveArch:  x86_64 aarch64
 
 # Upstream Linux source tarball (chromium-linux-tarballs / Chromium official)
 Source0:        chromium-%{version}-linux.tar.xz
@@ -523,7 +523,12 @@ CHROMIUM_CORE_GN_DEFINES+=" rustc_version=\"$rustc_version\""
 CHROMIUM_CORE_GN_DEFINES+=' added_rust_stdlib_libs=["addr2line","adler2","gimli","miniz_oxide"]'
 CHROMIUM_CORE_GN_DEFINES+=' rust_crubit_root="//third_party/rust-toolchain/crubit/"'
 
-CHROMIUM_CORE_GN_DEFINES+=' target_cpu="x64" target_os="linux" current_os="linux"'
+%ifarch aarch64
+CHROMIUM_CORE_GN_DEFINES+=' target_cpu="arm64"'
+%else
+CHROMIUM_CORE_GN_DEFINES+=' target_cpu="x64"'
+%endif
+CHROMIUM_CORE_GN_DEFINES+=' target_os="linux" current_os="linux"'
 CHROMIUM_CORE_GN_DEFINES+=' icu_use_data_file=true'
 CHROMIUM_CORE_GN_DEFINES+=' treat_warnings_as_errors=false'
 CHROMIUM_CORE_GN_DEFINES+=' enable_iterator_debugging=false'

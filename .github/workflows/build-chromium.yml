@@ -1,4 +1,4 @@
-name: Build Chromium RPMs (Rocky 8 x86_64)
+name: Build & Release Chromium RPMs (Rocky 8 x86_64 + arm64)
 
 on:
   schedule:
@@ -16,6 +16,15 @@ on:
         required: false
         default: '1'
         type: string
+      architectures:
+        description: 'Target architectures to build'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - x86_64
+          - aarch64
       enable_cfi:
         description: 'Enable ThinLTO + CFI (requires >= 32 GB RAM; "auto" detects RAM)'
         required: false
@@ -26,14 +35,14 @@ on:
           - '1'
           - '0'
       force_build:
-        description: 'Build even if a release for this version already exists'
+        description: 'Build even if a GitHub Release for this version already exists'
         required: false
         default: false
         type: boolean
       publish_release:
-        description: 'Attach built RPMs to a GitHub Release'
+        description: 'Cut/update GitHub Release with pre-built RPMs attached'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -46,25 +55,29 @@ concurrency:
 
 jobs:
   resolve-version:
-    name: Resolve Chromium Stable Version
+    name: Resolve Chromium Stable Version & Matrix
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       release: ${{ steps.resolve.outputs.release }}
       should_build: ${{ steps.resolve.outputs.should_build }}
       toolchain_image: ${{ steps.resolve.outputs.toolchain_image }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Determine target Chromium version
+      - name: Determine target Chromium version and arch matrix
         id: resolve
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUNNER_X86_64: ${{ vars.BUILD_RUNNER_X86_64 || vars.BUILD_RUNNER || 'ubuntu-latest' }}
+          RUNNER_ARM64: ${{ vars.BUILD_RUNNER_ARM64 || 'ubuntu-24.04-arm' }}
         run: |
           source versions.env
           req_version="${{ inputs.chromium_version || 'latest' }}"
           rel="${{ inputs.chromium_release || '' }}"
           [ -n "${rel}" ] || rel="${CHROMIUM_RELEASE}"
+          req_arches="${{ inputs.architectures || 'all' }}"
 
           if [ "${req_version}" = "latest" ]; then
             ver="$(./scripts/check-latest-version.sh)"
@@ -81,22 +94,37 @@ jobs:
             fi
           fi
 
+          matrix="$(python3 - "${req_arches}" <<'PYEOF'
+          import json, os, sys
+          arches = sys.argv[1]
+          entries = []
+          if arches in ("all", "x86_64"):
+              entries.append({"arch": "x86_64", "platform": "linux/amd64", "tag_suffix": "amd64", "runner": os.environ["RUNNER_X86_64"]})
+          if arches in ("all", "aarch64"):
+              entries.append({"arch": "aarch64", "platform": "linux/arm64", "tag_suffix": "arm64", "runner": os.environ["RUNNER_ARM64"]})
+          print(json.dumps({"include": entries}))
+          PYEOF
+          )"
+
           owner_lc="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           {
             echo "version=${ver}"
             echo "release=${rel}"
             echo "should_build=${should_build}"
-            echo "toolchain_image=ghcr.io/${owner_lc}/chromium-rocky8-toolchain:latest"
+            echo "toolchain_image=ghcr.io/${owner_lc}/chromium-rocky8-toolchain"
+            echo "matrix=${matrix}"
           } >> "${GITHUB_OUTPUT}"
 
-          echo "Resolved target: chromium-${ver}-${rel}.el8.x86_64 (should_build=${should_build})"
+          echo "Resolved target: chromium-${ver}-${rel}.el8 (should_build=${should_build}, arches=${req_arches})"
 
   build-rpms:
-    name: Build & Smoke-Test Rocky 8 x86_64 RPMs
+    name: Build & Smoke-Test Rocky 8 RPMs (${{ matrix.arch }})
     needs: resolve-version
     if: needs.resolve-version.outputs.should_build == 'true'
-    # Set repo variable BUILD_RUNNER (e.g. ubuntu-latest-16-cores or self-hosted) for fast builds.
-    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.resolve-version.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -115,26 +143,33 @@ jobs:
           free -h
           df -h
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pull Rocky Linux 8 toolchain image
+      - name: Log in to GitHub Container Registry (with retries)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          docker pull --platform linux/amd64 "${{ needs.resolve-version.outputs.toolchain_image }}"
+          for attempt in 1 2 3 4 5; do
+            if echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Pull Rocky Linux 8 toolchain image (${{ matrix.arch }})
+        run: |
+          docker pull --platform "${{ matrix.platform }}" \
+            "${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}"
 
       - name: Fetch and verify Chromium & TypeScript sources
         env:
-          TOOLCHAIN_IMAGE: ${{ needs.resolve-version.outputs.toolchain_image }}
+          TOOLCHAIN_IMAGE: ${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}
         run: |
           ./scripts/fetch-sources.sh "${{ needs.resolve-version.outputs.version }}"
 
-      - name: Build chromium, chromium-common, and chromium-headless RPMs
+      - name: Build chromium, chromium-common, and chromium-headless RPMs (${{ matrix.arch }})
         env:
-          TOOLCHAIN_IMAGE: ${{ needs.resolve-version.outputs.toolchain_image }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          TOOLCHAIN_IMAGE: ${{ needs.resolve-version.outputs.toolchain_image }}:latest-${{ matrix.tag_suffix }}
           CHROMIUM_VERSION_OVERRIDE: ${{ needs.resolve-version.outputs.version }}
           CHROMIUM_RELEASE_OVERRIDE: ${{ needs.resolve-version.outputs.release }}
         run: |
@@ -143,37 +178,84 @@ jobs:
           fi
           ./scripts/build-rpms.sh
 
-      - name: Smoke-test built RPMs in clean rockylinux:8
+      - name: Smoke-test built RPMs in clean rockylinux:8 (${{ matrix.arch }})
         run: |
-          ./scripts/smoke-test-rpms.sh dist/rpms
+          ./scripts/smoke-test-rpms.sh dist/rpms "${{ matrix.arch }}"
 
-      - name: Generate SHA256SUMS
-        run: |
-          (
-            cd dist
-            sha256sum rpms/*.rpm srpms/*.src.rpm > SHA256SUMS
-            cat SHA256SUMS
-          )
-
-      - name: Upload built RPMs as workflow artifacts
+      - name: Upload built RPMs as workflow artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: chromium-${{ needs.resolve-version.outputs.version }}-${{ needs.resolve-version.outputs.release }}.el8.x86_64
+          name: rpms-${{ matrix.arch }}
           path: |
             dist/rpms/*.rpm
             dist/srpms/*.src.rpm
-            dist/SHA256SUMS
           retention-days: 30
 
-      - name: Publish GitHub Release (optional)
-        if: inputs.publish_release == true || github.event_name == 'schedule'
+  release:
+    name: Cut GitHub Release with Pre-Built RPMs
+    needs: [resolve-version, build-rpms]
+    if: |
+      needs.resolve-version.outputs.should_build == 'true' &&
+      (github.event_name == 'schedule' || inputs.publish_release == true)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all architecture RPM artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rpms-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Stage release files and generate SHA256SUMS
+        run: |
+          mkdir -p release-final
+          cp -av release-assets/rpms/*.rpm release-final/
+          # Keep one copy of the architecture-independent SRPM
+          cp -av release-assets/srpms/*.src.rpm release-final/
+          (
+            cd release-final
+            sha256sum *.rpm > SHA256SUMS
+            cat SHA256SUMS
+          )
+
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="v${{ needs.resolve-version.outputs.version }}-${{ needs.resolve-version.outputs.release }}"
-          gh release create "${tag}" \
-            dist/rpms/*.rpm \
-            dist/srpms/*.src.rpm \
-            dist/SHA256SUMS \
-            --title "Chromium ${{ needs.resolve-version.outputs.version }} (Rocky Linux 8 x86_64)" \
-            --notes "Built from source for Rocky Linux 8 (x86_64) against native glibc 2.28: chromium, chromium-common, chromium-headless."
+          ver="${{ needs.resolve-version.outputs.version }}"
+          rel="${{ needs.resolve-version.outputs.release }}"
+          tag="v${ver}-${rel}"
+
+          cat > /tmp/release-notes.md <<EOF
+          ## Chromium ${ver} for Rocky Linux 8 (x86_64 & aarch64)
+
+          Built from upstream Chromium source against Rocky Linux 8.10 native \`glibc 2.28\` following Fedora's \`rpms/chromium\` layout.
+
+          ### Included Packages
+          - \`chromium\` — Full graphical browser
+          - \`chromium-common\` — Shared runtime assets, locales, ANGLE, SwiftShader/Vulkan, ICU, V8 snapshot
+          - \`chromium-headless\` — Minimal \`headless_shell\` binary
+
+          ### Quick Install (Rocky Linux 8)
+          \`\`\`bash
+          # Replace x86_64 with aarch64 on ARM64 / Apple Silicon Linux VMs & containers
+          sudo dnf localinstall -y \\
+            chromium-common-${ver}-${rel}.el8.x86_64.rpm \\
+            chromium-headless-${ver}-${rel}.el8.x86_64.rpm \\
+            chromium-${ver}-${rel}.el8.x86_64.rpm
+          \`\`\`
+          EOF
+          sed -i 's/^          //' /tmp/release-notes.md
+
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" release-final/*.rpm release-final/SHA256SUMS --clobber
+            gh release edit "${tag}" --notes-file /tmp/release-notes.md
+          else
+            gh release create "${tag}" \
+              release-final/*.rpm \
+              release-final/SHA256SUMS \
+              --title "Chromium ${ver} (Rocky Linux 8 x86_64 + aarch64)" \
+              --notes-file /tmp/release-notes.md
+          fi

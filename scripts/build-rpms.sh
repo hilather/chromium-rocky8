@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build chromium, chromium-common, and chromium-headless RPMs for Rocky Linux 8 x86_64
-# inside the pre-bootstrapped Rocky Linux 8 toolchain container.
+# Build chromium, chromium-common, and chromium-headless RPMs for Rocky Linux 8
+# (x86_64 or aarch64) inside the Rocky Linux 8 toolchain container.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,10 +12,26 @@ if [ "${VERSION}" = "latest" ]; then
   VERSION="$("${REPO_ROOT}/scripts/check-latest-version.sh")"
 fi
 RELEASE="${CHROMIUM_RELEASE_OVERRIDE:-${CHROMIUM_RELEASE}}"
+TARGET_ARCH="${TARGET_ARCH:-$(uname -m)}"
+case "${TARGET_ARCH}" in
+  x86_64|amd64)
+    TARGET_ARCH="x86_64"
+    DOCKER_PLATFORM="linux/amd64"
+    ;;
+  aarch64|arm64)
+    TARGET_ARCH="aarch64"
+    DOCKER_PLATFORM="linux/arm64"
+    ;;
+  *)
+    echo "Unsupported TARGET_ARCH: ${TARGET_ARCH} (expected x86_64 or aarch64)" >&2
+    exit 1
+    ;;
+esac
+
 TOOLCHAIN_IMAGE="${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}"
 CACHE_DIR="${SOURCES_CACHE_DIR:-${REPO_ROOT}/sources-cache}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
-WORK_DIR="${BUILD_WORK_DIR:-${REPO_ROOT}/build/rpmbuild}"
+WORK_DIR="${BUILD_WORK_DIR:-${REPO_ROOT}/build/rpmbuild-${TARGET_ARCH}}"
 CCACHE_DIR="${CCACHE_DIR:-}"
 
 # Auto-detect RAM to decide safe CFI/ThinLTO default (>= 32 GB enables CFI)
@@ -59,14 +75,15 @@ fi
 
 mkdir -p "${WORK_DIR}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "${OUT_DIR}"/{rpms,srpms}
 
-echo "=== Building Chromium ${VERSION}-${RELEASE} for Rocky Linux 8 (x86_64) ==="
+echo "=== Building Chromium ${VERSION}-${RELEASE} for Rocky Linux 8 (${TARGET_ARCH}) ==="
+echo "  Platform        : ${DOCKER_PLATFORM}"
 echo "  Toolchain image : ${TOOLCHAIN_IMAGE}"
 echo "  Parallel jobs   : ${CHROMIUM_JOBS}"
 echo "  CFI / ThinLTO   : ${CHROMIUM_ENABLE_CFI}"
 echo "  Output dir      : ${OUT_DIR}"
 
 docker run --rm \
-  --platform linux/amd64 \
+  --platform "${DOCKER_PLATFORM}" \
   --ulimit nofile=4096:65536 \
   "${DOCKER_VOLUMES[@]}" \
   -e "CCACHE_DIR=/ccache" \
@@ -87,9 +104,9 @@ docker run --rm \
       --define "chromium_jobs '"${CHROMIUM_JOBS}"'" \
       '"${EXTRA_RPMBUILD_ARGS[*]:-}"'
 
-    cp -av /rpmbuild/RPMS/x86_64/*.rpm /out/rpms/
+    cp -av /rpmbuild/RPMS/'"${TARGET_ARCH}"'/*.rpm /out/rpms/
     cp -av /rpmbuild/SRPMS/*.src.rpm /out/srpms/
   '
 
-echo "=== Build complete ==="
+echo "=== Build complete (${TARGET_ARCH}) ==="
 ls -lh "${OUT_DIR}/rpms" "${OUT_DIR}/srpms"

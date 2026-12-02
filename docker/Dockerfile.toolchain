@@ -18,8 +18,6 @@ SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 ARG NINJA_VERSION=1.13.2
 ARG ESBUILD_VERSION=0.25.0
 ARG BINDGEN_CLI_VERSION=0.71.1
-ARG RUST_HOP1_VERSION=1.98.0
-ARG RUST_HOP2_VERSION=1.99.1
 ARG RUST_FINAL_VERSION=1.100.0
 ARG CRUBIT_SHA512=063b800c4b58e56f8ca80708e9b6dca46a2e23da5821b4fe1081377a35751e258e2d8c80ef68f1b23df9e5003bafa697ecb1173eefde0d9c6f98e00a63be8bfc
 ARG CRUBIT_URL=https://src.fedoraproject.org/repo/pkgs/chromium/crubit.tar.xz/sha512/${CRUBIT_SHA512}/crubit.tar.xz
@@ -97,11 +95,9 @@ RUN source /opt/rh/gcc-toolset-14/enable; \
         --root "${TOOLCHAIN_ROOT}" bindgen-cli; \
     rm -rf /tmp/cargo-bindgen
 
-# 6. Bootstrap Stage 2 Rust nightly sysroot and Crubit
+# 6. Install Rust 1.100 sysroot and compile Crubit
 COPY docker/bootstrap-rust.sh /tmp/bootstrap-rust.sh
 RUN chmod +x /tmp/bootstrap-rust.sh; \
-    RUST_HOP1_VERSION="${RUST_HOP1_VERSION}" \
-    RUST_HOP2_VERSION="${RUST_HOP2_VERSION}" \
     RUST_FINAL_VERSION="${RUST_FINAL_VERSION}" \
     CRUBIT_SHA512="${CRUBIT_SHA512}" \
     CRUBIT_URL="${CRUBIT_URL}" \
