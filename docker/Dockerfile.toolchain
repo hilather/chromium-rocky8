@@ -74,12 +74,13 @@ RUN mkdir -p /tmp/build-ninja; \
 
 # 3. Build GN from upstream source using GCC Toolset 14
 #    Full clone is required because build/gen.py runs `git describe --match initial-commit`.
+#    Setting CC/CXX/AR disables GN's CIPD pinned-toolchain download.
 RUN mkdir -p /tmp/build-gn; \
     cd /tmp/build-gn; \
     git clone https://gn.googlesource.com/gn; \
     cd gn; \
     source /opt/rh/gcc-toolset-14/enable; \
-    /usr/bin/python3.11 build/gen.py; \
+    CC=gcc CXX=g++ AR=ar /usr/bin/python3.11 build/gen.py --no-static-libstdc++; \
     "${TOOLCHAIN_ROOT}/bin/ninja" -C out; \
     install -m 0755 out/gn "${TOOLCHAIN_ROOT}/bin/gn"; \
     rm -rf /tmp/build-gn
