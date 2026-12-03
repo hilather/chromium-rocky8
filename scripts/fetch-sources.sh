@@ -57,14 +57,15 @@ else
   echo "Using cached ${CACHE_DIR}/${TS_TARBALL}"
 fi
 
+tmp_work="$(mktemp -d)"
+trap 'rm -rf "${tmp_work}"' EXIT
+
 if [ ! -f "${CACHE_DIR}/${TS_VENDOR}" ]; then
   echo "=== Creating vendored Go modules archive for TypeScript ${TYPESCRIPT_VERSION} ==="
-  tmp_ts="$(mktemp -d)"
-  trap 'rm -rf "${tmp_ts}"' EXIT
-  tar xf "${CACHE_DIR}/${TS_TARBALL}" -C "${tmp_ts}"
+  tar xf "${CACHE_DIR}/${TS_TARBALL}" -C "${tmp_work}"
   if command -v docker >/dev/null 2>&1 && docker image inspect "${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}" >/dev/null 2>&1; then
     docker run --rm --ulimit nofile=4096:65536 \
-      -v "${tmp_ts}:/work" \
+      -v "${tmp_work}:/work" \
       -v "${CACHE_DIR}:/cache" \
       -e "HOST_UID=$(id -u)" \
       -e "HOST_GID=$(id -g)" \
@@ -78,7 +79,7 @@ if [ ! -f "${CACHE_DIR}/${TS_VENDOR}" ]; then
       "
   elif command -v go >/dev/null 2>&1; then
     (
-      cd "${tmp_ts}/TypeScript-${TYPESCRIPT_VERSION}/tsc"
+      cd "${tmp_work}/TypeScript-${TYPESCRIPT_VERSION}/tsc"
       GOPROXY=https://proxy.golang.org go mod vendor
       tar -czf "${CACHE_DIR}/${TS_VENDOR}" vendor
     )
@@ -88,6 +89,50 @@ if [ ! -f "${CACHE_DIR}/${TS_VENDOR}" ]; then
   fi
 else
   echo "Using cached ${CACHE_DIR}/${TS_VENDOR}"
+fi
+
+ESBUILD_TARBALL="esbuild-${ESBUILD_VERSION}.tar.gz"
+ESBUILD_VENDOR="esbuild-${ESBUILD_VERSION}-vendor.tar.gz"
+
+echo "=== Fetching esbuild ${ESBUILD_VERSION} sources ==="
+if [ ! -f "${CACHE_DIR}/${ESBUILD_TARBALL}" ]; then
+  curl -fL --retry 5 --retry-delay 5 \
+    "https://github.com/evanw/esbuild/archive/refs/tags/v${ESBUILD_VERSION}.tar.gz" \
+    -o "${CACHE_DIR}/${ESBUILD_TARBALL}.part"
+  mv "${CACHE_DIR}/${ESBUILD_TARBALL}.part" "${CACHE_DIR}/${ESBUILD_TARBALL}"
+else
+  echo "Using cached ${CACHE_DIR}/${ESBUILD_TARBALL}"
+fi
+
+if [ ! -f "${CACHE_DIR}/${ESBUILD_VENDOR}" ]; then
+  echo "=== Creating vendored Go modules archive for esbuild ${ESBUILD_VERSION} ==="
+  tar xf "${CACHE_DIR}/${ESBUILD_TARBALL}" -C "${tmp_work}"
+  if command -v docker >/dev/null 2>&1 && docker image inspect "${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}" >/dev/null 2>&1; then
+    docker run --rm --ulimit nofile=4096:65536 \
+      -v "${tmp_work}:/work" \
+      -v "${CACHE_DIR}:/cache" \
+      -e "HOST_UID=$(id -u)" \
+      -e "HOST_GID=$(id -g)" \
+      "${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}" \
+      bash -euxo pipefail -c "
+        cd /work/esbuild-${ESBUILD_VERSION}
+        GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org go mod vendor
+        tar -czf /cache/${ESBUILD_VENDOR} vendor
+        chown \"\${HOST_UID}:\${HOST_GID}\" /cache/${ESBUILD_VENDOR}
+        rm -rf /work/esbuild-${ESBUILD_VERSION}
+      "
+  elif command -v go >/dev/null 2>&1; then
+    (
+      cd "${tmp_work}/esbuild-${ESBUILD_VERSION}"
+      GOPROXY=https://proxy.golang.org go mod vendor
+      tar -czf "${CACHE_DIR}/${ESBUILD_VENDOR}" vendor
+    )
+  else
+    echo "Error: either docker (with ${TOOLCHAIN_IMAGE:-chromium-rocky8-toolchain:latest}) or host 'go' is required to vendor esbuild modules" >&2
+    exit 1
+  fi
+else
+  echo "Using cached ${CACHE_DIR}/${ESBUILD_VENDOR}"
 fi
 
 echo "=== Fetching Crubit runtime support sources ==="
@@ -102,4 +147,4 @@ else
 fi
 
 echo "=== Sources ready for Chromium ${VERSION} in ${CACHE_DIR} ==="
-ls -lh "${CACHE_DIR}/${TARBALL_NAME}" "${CACHE_DIR}/${TS_TARBALL}" "${CACHE_DIR}/${TS_VENDOR}" "${CACHE_DIR}/crubit.tar.xz"
+ls -lh "${CACHE_DIR}/${TARBALL_NAME}" "${CACHE_DIR}/${TS_TARBALL}" "${CACHE_DIR}/${TS_VENDOR}" "${CACHE_DIR}/${ESBUILD_TARBALL}" "${CACHE_DIR}/${ESBUILD_VENDOR}" "${CACHE_DIR}/crubit.tar.xz"

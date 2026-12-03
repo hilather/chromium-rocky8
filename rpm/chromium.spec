@@ -13,6 +13,7 @@
 %{!?chromium_version:%global chromium_version 158.0.8127.107}
 %{!?chromium_release:%global chromium_release 1}
 %{!?typescript_version:%global typescript_version 7.0.2}
+%{!?esbuild_version:%global esbuild_version 0.28.2}
 %{!?toolchain_root:%global toolchain_root /opt/chromium-toolchain}
 
 # Fix installation issue caused by hard links in locales
@@ -127,6 +128,8 @@ Source10:       chromium-browser.appdata.xml
 Source11:       master_preferences
 Source14:       TypeScript-%{typescript_version}.tar.gz
 Source15:       TypeScript-%{typescript_version}-vendor.tar.gz
+Source16:       esbuild-%{esbuild_version}.tar.gz
+Source17:       esbuild-%{esbuild_version}-vendor.tar.gz
 Source22:       crubit.tar.xz
 
 # Curated Fedora x86_64 + EL8 compatibility patches
@@ -481,8 +484,24 @@ if [ ! -f .tsgo-built ] || [ ! -x third_party/typescript/linux-amd64/src/lib/tsc
     GOTOOLCHAIN=local go build -mod=vendor -o tsgo ./cmd/tsgo
     popd
     mkdir -p third_party/typescript/linux-amd64/src/lib
+    rm -f third_party/typescript/linux-amd64/src/lib/tsc
     cp -a TypeScript-%{typescript_version}/tsc/tsgo third_party/typescript/linux-amd64/src/lib/tsc
     touch .tsgo-built
+fi
+
+# Ensure esbuild binary matches the exact version expected by DevTools node_modules/esbuild
+req_esbuild="$(%{chromium_pybin} -c 'import json; print(json.load(open("third_party/devtools-frontend/src/node_modules/esbuild/package.json"))["version"])')"
+cur_esbuild="$(third_party/devtools-frontend/src/third_party/esbuild/esbuild --version 2>/dev/null || true)"
+if [ "${cur_esbuild}" != "${req_esbuild}" ]; then
+    rm -rf esbuild-%{esbuild_version}
+    tar xf %{SOURCE16}
+    tar xf %{SOURCE17} -C esbuild-%{esbuild_version}
+    pushd esbuild-%{esbuild_version}
+    GOTOOLCHAIN=local go build -mod=vendor -o esbuild ./cmd/esbuild
+    popd
+    mkdir -p third_party/devtools-frontend/src/third_party/esbuild
+    rm -f third_party/devtools-frontend/src/third_party/esbuild/esbuild
+    cp -a esbuild-%{esbuild_version}/esbuild third_party/devtools-frontend/src/third_party/esbuild/esbuild
 fi
 
 # Compiler and linker flags (override distro GCC flags for Clang)

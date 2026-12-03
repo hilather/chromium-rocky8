@@ -57,7 +57,7 @@ VERSION="${CHROMIUM_VERSION_OVERRIDE:-${CHROMIUM_VERSION}}"
 TOOLCHAIN_IMAGE_AMD64="${TOOLCHAIN_IMAGE_AMD64:-chromium-rocky8-toolchain:latest}"
 TOOLCHAIN_IMAGE_ARM64="${TOOLCHAIN_IMAGE_ARM64:-ghcr.io/hilather/chromium-rocky8-toolchain:latest-arm64}"
 
-DEFAULT_SMOKE_TARGETS="base/allocator/partition_allocator/src/partition_alloc:allocator_core base/logging:log_severity_bindgen chrome_sandbox ui/webui/resources/js:build_ts"
+DEFAULT_SMOKE_TARGETS="base/allocator/partition_allocator/src/partition_alloc:allocator_core base/logging:log_severity_bindgen chrome_sandbox ui/webui/resources/js:build_ts third_party/devtools-frontend/src/front_end/models/live-metrics/web-vitals-injected:bundled_library"
 X86_SMOKE_TARGETS="${X86_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS}}"
 ARM64_SMOKE_TARGETS="${ARM64_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS}}"
 
@@ -353,6 +353,29 @@ if [ "${ARCHES}" = "all" ] || [ "${ARCHES}" = "aarch64" ]; then
       '
   fi
 
+  # Cross-compile esbuild for linux/arm64 on native amd64 Go (~2s) to avoid QEMU Go stalls
+  if [ -d "${ARM64_TREE}" ]; then
+    docker run --rm \
+      --platform linux/amd64 \
+      -v "${ARM64_TREE}:/tree" \
+      -v "${REPO_ROOT}/sources-cache:/sources-cache:ro" \
+      -e "ESBUILD_VERSION=${ESBUILD_VERSION}" \
+      "${TOOLCHAIN_IMAGE_AMD64}" \
+      bash -euxo pipefail -c '
+        cd /tree
+        rm -rf "esbuild-${ESBUILD_VERSION}"
+        tar xf "/sources-cache/esbuild-${ESBUILD_VERSION}.tar.gz"
+        tar xf "/sources-cache/esbuild-${ESBUILD_VERSION}-vendor.tar.gz" -C "esbuild-${ESBUILD_VERSION}"
+        pushd "esbuild-${ESBUILD_VERSION}"
+        GOOS=linux GOARCH=arm64 CGO_ENABLED=0 GOTOOLCHAIN=local go build -mod=vendor -o esbuild ./cmd/esbuild
+        popd
+        mkdir -p third_party/devtools-frontend/src/third_party/esbuild
+        rm -f third_party/devtools-frontend/src/third_party/esbuild/esbuild
+        cp -a "esbuild-${ESBUILD_VERSION}/esbuild" third_party/devtools-frontend/src/third_party/esbuild/esbuild
+        rm -rf "esbuild-${ESBUILD_VERSION}"
+      '
+  fi
+
   # Verify all staged build-tool ELF binaries in the aarch64 tree are EM_AARCH64 (183)
   # so host binfmt_misc on x86_64 never masks an Exec format error that would fail on arm64 CI.
   if [ -d "${ARM64_TREE}" ]; then
@@ -365,6 +388,7 @@ import os, sys
 
 tools = [
     "/tree/third_party/typescript/linux-amd64/src/lib/tsc",
+    "/tree/third_party/devtools-frontend/src/third_party/esbuild/esbuild",
     "/tree/third_party/rust-toolchain/bin/rustc",
     "/tree/third_party/rust-toolchain/crubit/bin/cc_bindings_from_rs",
 ]

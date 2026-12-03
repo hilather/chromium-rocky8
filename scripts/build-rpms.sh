@@ -106,6 +106,7 @@ docker run --rm \
   -e "VERSION=${VERSION}" \
   -e "RELEASE=${RELEASE}" \
   -e "TYPESCRIPT_VERSION=${TYPESCRIPT_VERSION}" \
+  -e "ESBUILD_VERSION=${ESBUILD_VERSION}" \
   -e "TARGET_ARCH=${TARGET_ARCH}" \
   -e "RPMBUILD_MODE=${RPMBUILD_MODE}" \
   -e "SHORT_CIRCUIT=${SHORT_CIRCUIT}" \
@@ -145,6 +146,8 @@ docker run --rm \
     ln -sf "/sources-cache/chromium-${VERSION}-linux.tar.xz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/TypeScript-${TYPESCRIPT_VERSION}.tar.gz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/TypeScript-${TYPESCRIPT_VERSION}-vendor.tar.gz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/esbuild-${ESBUILD_VERSION}.tar.gz" /rpmbuild/SOURCES/
+    ln -sf "/sources-cache/esbuild-${ESBUILD_VERSION}-vendor.tar.gz" /rpmbuild/SOURCES/
     ln -sf "/sources-cache/crubit.tar.xz" /rpmbuild/SOURCES/
 
     common_defines=(
@@ -152,6 +155,7 @@ docker run --rm \
       --define "chromium_version ${VERSION}"
       --define "chromium_release ${RELEASE}"
       --define "typescript_version ${TYPESCRIPT_VERSION}"
+      --define "esbuild_version ${ESBUILD_VERSION}"
       --define "chromium_jobs ${CHROMIUM_JOBS}"
     )
 
