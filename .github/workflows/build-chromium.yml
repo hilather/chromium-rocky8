@@ -50,7 +50,7 @@ on:
         default: false
         type: boolean
       continuation_pass:
-        description: 'Internal warm-ccache continuation counter (1..5)'
+        description: 'Internal warm-ccache continuation counter (1..10)'
         required: false
         default: '1'
         type: string
@@ -393,8 +393,8 @@ jobs:
 
           cur_pass="${{ needs.resolve-version.outputs.pass }}"
           next_pass=$((cur_pass + 1))
-          if [ "${next_pass}" -gt 5 ]; then
-            echo "ERROR: Exceeded maximum warm-cache continuation passes (5)." >&2
+          if [ "${next_pass}" -gt 10 ]; then
+            echo "ERROR: Exceeded maximum warm-cache continuation passes (10)." >&2
             exit 1
           fi
 
