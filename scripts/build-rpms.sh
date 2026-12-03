@@ -35,6 +35,7 @@ WORK_DIR="${BUILD_WORK_DIR:-${REPO_ROOT}/build/rpmbuild-${TARGET_ARCH}}"
 CCACHE_DIR="${CCACHE_DIR:-}"
 BUILD_SRPM="${CHROMIUM_BUILD_SRPM:-0}"
 SHORT_CIRCUIT="${CHROMIUM_SHORT_CIRCUIT:-0}"
+REUSE_PREP="${CHROMIUM_REUSE_PREP:-0}"
 REPREP="${CHROMIUM_REPREP:-0}"
 NINJA_EXTRA_ARGS="${CHROMIUM_NINJA_EXTRA_ARGS:-}"
 CUSTOM_TARGETS="${CHROMIUM_CUSTOM_TARGETS:-}"
@@ -96,7 +97,12 @@ echo "  Build SRPM       : ${BUILD_SRPM}"
 echo "  ccache dir       : ${CCACHE_DIR:-disabled}"
 echo "  Output dir       : ${OUT_DIR}"
 
-docker run --rm \
+DOCKER_RUN_FLAGS=(--rm)
+if [ "${CHROMIUM_DOCKER_DETACH:-0}" = "1" ]; then
+  DOCKER_RUN_FLAGS=(-d)
+fi
+
+docker run "${DOCKER_RUN_FLAGS[@]}" \
   --name "${CONTAINER_NAME}" \
   --platform "${DOCKER_PLATFORM}" \
   --ulimit nofile=4096:65536 \
@@ -110,6 +116,7 @@ docker run --rm \
   -e "TARGET_ARCH=${TARGET_ARCH}" \
   -e "RPMBUILD_MODE=${RPMBUILD_MODE}" \
   -e "SHORT_CIRCUIT=${SHORT_CIRCUIT}" \
+  -e "REUSE_PREP=${REUSE_PREP}" \
   -e "REPREP=${REPREP}" \
   -e "NINJA_EXTRA_ARGS=${NINJA_EXTRA_ARGS}" \
   -e "CUSTOM_TARGETS=${CUSTOM_TARGETS}" \
@@ -184,7 +191,7 @@ docker run --rm \
       common_defines+=(--define "chromium_custom_targets ${CUSTOM_TARGETS}")
     fi
 
-    if [ "${SHORT_CIRCUIT}" = "1" ]; then
+    if [ "${SHORT_CIRCUIT}" = "1" ] || [ "${REUSE_PREP}" = "1" ]; then
       prep_stamp="$(
         {
           awk "/^%prep\$/,/^%build\$/" /src/rpm/chromium.spec
@@ -199,7 +206,11 @@ docker run --rm \
         # Re-ensure toolchain symlinks exist in fresh container ephemeral fs
         ln -sf /usr/bin/rustfmt /opt/chromium-toolchain/bin/rustfmt
       fi
-      rpmbuild --short-circuit -bc /rpmbuild/SPECS/chromium.spec "${common_defines[@]}"
+      if [ "${SHORT_CIRCUIT}" = "1" ]; then
+        rpmbuild --short-circuit -bc /rpmbuild/SPECS/chromium.spec "${common_defines[@]}"
+      else
+        rpmbuild "${RPMBUILD_MODE}" --noprep /rpmbuild/SPECS/chromium.spec "${common_defines[@]}"
+      fi
     else
       rpmbuild "${RPMBUILD_MODE}" /rpmbuild/SPECS/chromium.spec "${common_defines[@]}"
     fi
@@ -215,6 +226,11 @@ docker run --rm \
       fi
     fi
   '
+
+if [ "${CHROMIUM_DOCKER_DETACH:-0}" = "1" ]; then
+  echo "=== Started detached build container ${CONTAINER_NAME} ==="
+  exit 0
+fi
 
 echo "=== Build complete (${TARGET_ARCH}) ==="
 if [ "${SHORT_CIRCUIT}" != "1" ]; then

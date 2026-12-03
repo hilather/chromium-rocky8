@@ -1,0 +1,14 @@
+--- a/base/process/process_posix.cc
++++ b/base/process/process_posix.cc
+@@ -33,6 +33,11 @@
+ #include <poll.h>
+ #include <sys/syscall.h>
+ #include <unistd.h>
++
++// Rocky Linux 8 kernel-headers (4.18) predate pidfd_open (Linux 5.3, syscall 434).
++#ifndef __NR_pidfd_open
++#define __NR_pidfd_open 434
++#endif
+ #endif
+ 
+ #if BUILDFLAG(CLANG_PROFILING)

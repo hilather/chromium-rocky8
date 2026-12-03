@@ -58,7 +58,7 @@ TOOLCHAIN_IMAGE_AMD64="${TOOLCHAIN_IMAGE_AMD64:-chromium-rocky8-toolchain:latest
 TOOLCHAIN_IMAGE_ARM64="${TOOLCHAIN_IMAGE_ARM64:-ghcr.io/hilather/chromium-rocky8-toolchain:latest-arm64}"
 
 DEFAULT_SMOKE_TARGETS="base/allocator/partition_allocator/src/partition_alloc:allocator_core base/logging:log_severity_bindgen chrome_sandbox ui/webui/resources/js:build_ts third_party/devtools-frontend/src/front_end/models/live-metrics/web-vitals-injected:bundled_library"
-X86_SMOKE_TARGETS="${X86_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS} third_party/boringssl:bssl_sys third_party/rust/qr_code/v2:cpp_api_from_rust}"
+X86_SMOKE_TARGETS="${X86_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS} obj/base/base/process_posix.o third_party/boringssl:bssl_sys third_party/rust/qr_code/v2:cpp_api_from_rust}"
 ARM64_SMOKE_TARGETS="${ARM64_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS}}"
 
 compute_prep_stamp() {
@@ -127,7 +127,7 @@ if bf_cmds:
         list(ex.map(lambda c: subprocess.run(c, cwd=build_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False), bf_cmds))
 
 pattern = re.compile(
-    r"(arm64|aarch64|neon|sve|tagging|partition_alloc|sandbox/linux|crashpad|sys_info|dma_buf|ui/gtk|ozone/platform/wayland|ozone/platform/x11|opus|flac|libusb|libxslt)"
+    r"(arm64|aarch64|neon|sve|tagging|partition_alloc|base/process|base/posix|base/files|sandbox/linux|crashpad|sys_info|dma_buf|ui/gtk|ozone/platform/wayland|ozone/platform/x11|opus|flac|libusb|libxslt)"
 )
 
 jobs = []
@@ -242,7 +242,9 @@ if [ "${ARCHES}" = "all" ] || [ "${ARCHES}" = "x86_64" ]; then
     BUILD_WORK_DIR="${X86_WORK}" \
     CCACHE_DIR="${X86_CCACHE}" \
     OUT_DIR="${REPO_ROOT}/dist/x86_64" \
-    CHROMIUM_NINJA_EXTRA_ARGS="-k 0" \
+    CHROMIUM_REUSE_PREP="1" \
+    CHROMIUM_REPREP="${REPREP}" \
+    CHROMIUM_NINJA_EXTRA_ARGS="${CHROMIUM_NINJA_EXTRA_ARGS:--k 20}" \
       "${REPO_ROOT}/scripts/build-rpms.sh"
     "${REPO_ROOT}/scripts/smoke-test-rpms.sh" "${REPO_ROOT}/dist/x86_64/rpms" x86_64
   else
