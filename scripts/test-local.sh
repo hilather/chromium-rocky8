@@ -58,7 +58,7 @@ TOOLCHAIN_IMAGE_AMD64="${TOOLCHAIN_IMAGE_AMD64:-chromium-rocky8-toolchain:latest
 TOOLCHAIN_IMAGE_ARM64="${TOOLCHAIN_IMAGE_ARM64:-ghcr.io/hilather/chromium-rocky8-toolchain:latest-arm64}"
 
 DEFAULT_SMOKE_TARGETS="base/allocator/partition_allocator/src/partition_alloc:allocator_core base/logging:log_severity_bindgen chrome_sandbox ui/webui/resources/js:build_ts third_party/devtools-frontend/src/front_end/models/live-metrics/web-vitals-injected:bundled_library"
-X86_SMOKE_TARGETS="${X86_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS}}"
+X86_SMOKE_TARGETS="${X86_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS} third_party/boringssl:bssl_sys third_party/rust/qr_code/v2:cpp_api_from_rust}"
 ARM64_SMOKE_TARGETS="${ARM64_SMOKE_TARGETS:-${DEFAULT_SMOKE_TARGETS}}"
 
 compute_prep_stamp() {

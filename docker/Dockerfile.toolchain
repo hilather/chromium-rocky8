@@ -17,7 +17,7 @@ SHELL ["/bin/bash", "-euxo", "pipefail", "-c"]
 
 ARG NINJA_VERSION=1.13.2
 ARG ESBUILD_VERSION=0.28.2
-ARG BINDGEN_CLI_VERSION=0.71.1
+ARG BINDGEN_CLI_VERSION=0.73.2
 ARG RUST_FINAL_VERSION=1.100.0
 ARG CRUBIT_SHA512=063b800c4b58e56f8ca80708e9b6dca46a2e23da5821b4fe1081377a35751e258e2d8c80ef68f1b23df9e5003bafa697ecb1173eefde0d9c6f98e00a63be8bfc
 ARG CRUBIT_URL=https://src.fedoraproject.org/repo/pkgs/chromium/crubit.tar.xz/sha512/${CRUBIT_SHA512}/crubit.tar.xz
@@ -95,6 +95,7 @@ RUN source /opt/rh/gcc-toolset-14/enable; \
     CARGO_HOME=/tmp/cargo-bindgen \
         cargo install --locked --version "${BINDGEN_CLI_VERSION}" \
         --root "${TOOLCHAIN_ROOT}" bindgen-cli; \
+    ln -sf /usr/bin/rustfmt "${TOOLCHAIN_ROOT}/bin/rustfmt"; \
     rm -rf /tmp/cargo-bindgen
 
 # 6. Install Rust 1.100 sysroot and compile Crubit
