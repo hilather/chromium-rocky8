@@ -165,6 +165,7 @@ Patch357:       chromium-134-type-mismatch-error.patch
 Patch358:       chromium-rust-clanglib.patch
 Patch359:       chromium-158-el8-aarch64-ifunc.patch
 Patch360:       chromium-158-el8-pidfd_open.patch
+Patch361:       chromium-158-el8-atk-2.28.patch
 
 # Core Rocky Linux 8.10 toolchains (BaseOS / AppStream / PowerTools)
 BuildRequires:  clang >= 19
@@ -409,6 +410,7 @@ rm -rf build/linux/debian_bullseye_amd64-sysroot/ \
 %patch -P 358 -p1 -b .rust-clang_lib
 %patch -P 359 -p1 -b .el8-aarch64-ifunc
 %patch -P 360 -p1 -b .el8-pidfd_open
+%patch -P 361 -p1 -b .el8-atk-2.28
 
 # bytemuck 1.25.x selects its portable-SIMD impls with
 # #[rustversion::before(2026-01-27)] / since(2026-01-27). rustversion treats every
