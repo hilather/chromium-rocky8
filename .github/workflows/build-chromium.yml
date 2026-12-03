@@ -19,7 +19,7 @@ on:
       architectures:
         description: 'Target architectures to build'
         required: false
-        default: 'all'
+        default: 'x86_64'
         type: choice
         options:
           - all
@@ -61,7 +61,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: build-chromium-${{ inputs.chromium_version || 'latest' }}-${{ inputs.architectures || 'all' }}
+  group: build-chromium-${{ inputs.chromium_version || 'latest' }}-${{ inputs.architectures || 'x86_64' }}
   cancel-in-progress: false
 
 jobs:
@@ -89,7 +89,7 @@ jobs:
           req_version="${{ inputs.chromium_version || 'latest' }}"
           rel="${{ inputs.chromium_release || '' }}"
           [ -n "${rel}" ] || rel="${CHROMIUM_RELEASE}"
-          req_arches="${{ inputs.architectures || 'all' }}"
+          req_arches="${{ inputs.architectures || 'x86_64' }}"
           pass="${{ inputs.continuation_pass || '1' }}"
 
           if [ "${req_version}" = "latest" ]; then
