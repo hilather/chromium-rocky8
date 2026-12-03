@@ -44,6 +44,11 @@ on:
         required: false
         default: true
         type: boolean
+      keep_going:
+        description: 'Run ninja with "-k 0": keep compiling past failures so one run lists every broken target (successes still land in ccache)'
+        required: false
+        default: false
+        type: boolean
       continuation_pass:
         description: 'Internal warm-ccache continuation counter (1..5)'
         required: false
@@ -220,6 +225,7 @@ jobs:
           CCACHE_MAXSIZE: 8G
           CHROMIUM_VERSION_OVERRIDE: ${{ needs.resolve-version.outputs.version }}
           CHROMIUM_RELEASE_OVERRIDE: ${{ needs.resolve-version.outputs.release }}
+          CHROMIUM_NINJA_EXTRA_ARGS: ${{ inputs.keep_going && '-k 0' || '' }}
         run: |
           if [ "${{ inputs.enable_cfi || 'auto' }}" != "auto" ]; then
             export CHROMIUM_ENABLE_CFI="${{ inputs.enable_cfi }}"
@@ -411,4 +417,5 @@ jobs:
             -f enable_cfi="${{ inputs.enable_cfi || 'auto' }}" \
             -f force_build="false" \
             -f publish_release="${{ inputs.publish_release != false }}" \
+            -f keep_going="${{ inputs.keep_going == true }}" \
             -f continuation_pass="${next_pass}"
