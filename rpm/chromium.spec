@@ -362,6 +362,8 @@ rm -rf build/linux/debian_bullseye_amd64-sysroot/ \
        third_party/dawn/third_party/ninja/ \
        third_party/dawn/tools/golang/ \
        third_party/gperf/cipd/ \
+       third_party/typescript/linux-amd64/src/lib/tsc \
+       buildtools/linux64-format/ \
        buildtools/third_party/eu-strip/bin/eu-strip
 
 # Apply curated Fedora x86_64 + EL8 patches
@@ -466,7 +468,7 @@ fi
 export PATH="%{toolchain_root}/bin:%{toolchain_root}/rust-sysroot/bin:$PATH"
 
 # Build TypeScript native Go compiler (tsgo) using Rocky 8 Go 1.26 and vendored deps
-if [ ! -x third_party/typescript/linux-amd64/src/lib/tsc ]; then
+if [ ! -f .tsgo-built ] || [ ! -x third_party/typescript/linux-amd64/src/lib/tsc ]; then
     rm -rf TypeScript-%{typescript_version}
     tar xf %{SOURCE14}
     tar xf %{SOURCE15} -C TypeScript-%{typescript_version}/tsc
@@ -480,6 +482,7 @@ if [ ! -x third_party/typescript/linux-amd64/src/lib/tsc ]; then
     popd
     mkdir -p third_party/typescript/linux-amd64/src/lib
     cp -a TypeScript-%{typescript_version}/tsc/tsgo third_party/typescript/linux-amd64/src/lib/tsc
+    touch .tsgo-built
 fi
 
 # Compiler and linker flags (override distro GCC flags for Clang)

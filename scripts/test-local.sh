@@ -325,7 +325,7 @@ if [ "${ARCHES}" = "all" ] || [ "${ARCHES}" = "aarch64" ]; then
   fi
 
   # Cross-compile tsgo for linux/arm64 on native amd64 Go (~4s) to avoid QEMU Go scheduler stalls
-  if [ -d "${ARM64_TREE}" ] && [ ! -x "${ARM64_TREE}/third_party/typescript/linux-amd64/src/lib/tsc" ]; then
+  if [ -d "${ARM64_TREE}" ] && { [ ! -f "${ARM64_TREE}/.tsgo-built" ] || [ ! -x "${ARM64_TREE}/third_party/typescript/linux-amd64/src/lib/tsc" ]; }; then
     echo "Cross-compiling TypeScript Go compiler (tsgo) for linux/arm64 on native amd64..."
     docker run --rm \
       --platform linux/amd64 \
@@ -348,8 +348,37 @@ if [ "${ARCHES}" = "all" ] || [ "${ARCHES}" = "aarch64" ]; then
         popd
         mkdir -p third_party/typescript/linux-amd64/src/lib
         cp -a "TypeScript-${TYPESCRIPT_VERSION}/tsc/tsgo" third_party/typescript/linux-amd64/src/lib/tsc
+        touch .tsgo-built
         rm -rf "TypeScript-${TYPESCRIPT_VERSION}"
       '
+  fi
+
+  # Verify all staged build-tool ELF binaries in the aarch64 tree are EM_AARCH64 (183)
+  # so host binfmt_misc on x86_64 never masks an Exec format error that would fail on arm64 CI.
+  if [ -d "${ARM64_TREE}" ]; then
+    docker run -i --rm \
+      --platform linux/amd64 \
+      -v "${ARM64_TREE}:/tree:ro" \
+      "${TOOLCHAIN_IMAGE_AMD64}" \
+      /usr/bin/python3.11 - <<'PYEOF'
+import os, sys
+
+tools = [
+    "/tree/third_party/typescript/linux-amd64/src/lib/tsc",
+    "/tree/third_party/rust-toolchain/bin/rustc",
+    "/tree/third_party/rust-toolchain/crubit/bin/cc_bindings_from_rs",
+]
+for p in tools:
+    if not os.path.exists(p):
+        continue
+    with open(p, "rb") as f:
+        hdr = f.read(20)
+    mach = int.from_bytes(hdr[18:20], "little") if hdr[:4] == b"\x7fELF" else -1
+    if mach != 183:
+        print(f"ERROR: {p} is not an aarch64 ELF binary (e_machine={mach})", file=sys.stderr)
+        sys.exit(1)
+print("Verified all staged aarch64 build tools are native EM_AARCH64 ELF binaries.")
+PYEOF
   fi
 
   if [ "${FULL_BUILD}" = "1" ]; then
