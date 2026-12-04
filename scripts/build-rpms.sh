@@ -61,7 +61,13 @@ if [ -z "${CHROMIUM_CONCURRENT_LINKS:-}" ]; then
   fi
 fi
 
-CHROMIUM_JOBS="${CHROMIUM_JOBS:-$(nproc)}"
+if [ -z "${CHROMIUM_JOBS:-}" ]; then
+  CHROMIUM_JOBS="$(nproc)"
+  # Same <24 GB host MemTotal condition as concurrent_links: cap compile jobs at 2
+  if [ "${mem_kb}" -gt 0 ] && [ "${mem_kb}" -lt 24000000 ] && [ "${CHROMIUM_JOBS}" -gt 2 ]; then
+    CHROMIUM_JOBS=2
+  fi
+fi
 RPMBUILD_MODE="-bb"
 if [ "${BUILD_SRPM}" = "1" ]; then
   RPMBUILD_MODE="-ba"

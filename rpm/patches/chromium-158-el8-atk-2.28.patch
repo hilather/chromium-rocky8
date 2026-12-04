@@ -1,0 +1,214 @@
+Restore ATK version guards in ax_platform_node_auralinux.cc for Rocky Linux 8 atk-devel 2.28.1.
+
+--- a/ui/accessibility/platform/ax_platform_node_auralinux.cc
++++ b/ui/accessibility/platform/ax_platform_node_auralinux.cc
+@@ -49,8 +49,12 @@
+ 
+ // TODO(https://crbug.com/40549424): This may be removed when support for
+ // Ubuntu 18.04 is dropped.
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ WEAK_ATK_FN(atk_component_scroll_to_point);
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ WEAK_ATK_FN(atk_text_scroll_substring_to_point);
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ 
+ namespace ui {
+ 
+@@ -163,15 +167,19 @@
+ 
+ // TODO(https://crbug.com/40549424): This may be removed when support for
+ // Ubuntu 18.04 is dropped.
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ bool SupportsAtkComponentScrollingInterface() {
+   return atk_component_scroll_to_point;
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ 
+ // TODO(https://crbug.com/40549424): This may be removed when support for
+ // Ubuntu 18.04 is dropped.
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ bool SupportsAtkTextScrollingInterface() {
+   return atk_text_scroll_substring_to_point;
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ 
+ bool SupportsAtkDocumentTextSelections() {
+   return base::Version(atk_get_version()).CompareTo(base::Version("2.52.0")) >=
+@@ -181,19 +189,27 @@
+ // TODO(https://crbug.com/40549424): This may be removed when support for
+ // Ubuntu 18.04 is dropped.
+ AtkRole GetAtkRoleContentDeletion() {
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 34, 0)
+   base::Version atk_version(atk_get_version());
+   return atk_version.CompareTo(base::Version("2.34.0")) >= 0
+              ? ATK_ROLE_CONTENT_DELETION
+              : ATK_ROLE_SECTION;
++#else
++  return ATK_ROLE_SECTION;
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 34, 0)
+ }
+ 
+ // TODO(https://crbug.com/40549424): This may be removed when support for
+ // Ubuntu 18.04 is dropped.
+ AtkRole GetAtkRoleContentInsertion() {
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 34, 0)
+   base::Version atk_version(atk_get_version());
+   return atk_version.CompareTo(base::Version("2.34.0")) >= 0
+              ? ATK_ROLE_CONTENT_INSERTION
+              : ATK_ROLE_SECTION;
++#else
++  return ATK_ROLE_SECTION;
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 34, 0)
+ }
+ 
+ AtkObject* FindAtkObjectParentFrame(AtkObject* atk_object) {
+@@ -293,10 +309,12 @@
+       return AXCoordinateSystem::kScreenDIPs;
+     case ATK_XY_WINDOW:
+       return AXCoordinateSystem::kRootFrame;
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+     case ATK_XY_PARENT:
+       // AXCoordinateSystem does not support parent coordinates.
+       NOTIMPLEMENTED();
+       return AXCoordinateSystem::kFrame;
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+     default:
+       return AXCoordinateSystem::kScreenDIPs;
+   }
+@@ -509,6 +527,7 @@
+   return obj->GrabFocus();
+ }
+ 
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ gboolean ScrollTo(AtkComponent* atk_component, AtkScrollType scroll_type) {
+   g_return_val_if_fail(ATK_IS_COMPONENT(atk_component), FALSE);
+ 
+@@ -535,6 +554,7 @@
+   obj->ScrollToPoint(atk_coord_type, x, y);
+   return TRUE;
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ 
+ void Init(AtkComponentIface* iface) {
+   iface->get_extents = GetExtents;
+@@ -542,10 +562,12 @@
+   iface->get_size = GetSize;
+   iface->ref_accessible_at_point = RefAccesibleAtPoint;
+   iface->grab_focus = GrabFocus;
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+   if (SupportsAtkComponentScrollingInterface()) {
+     iface->scroll_to = ScrollTo;
+     iface->scroll_to_point = ScrollToPoint;
+   }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ }
+ 
+ const GInterfaceInfo Info = {reinterpret_cast<GInterfaceInitFunc>(Init),
+@@ -1372,6 +1394,7 @@
+                                  end_offset);
+ }
+ 
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ gfx::Rect GetUnclippedParentHypertextRangeBoundsRect(
+     AXPlatformNodeDelegate* ax_platform_node_delegate,
+     const int start_offset,
+@@ -1393,15 +1416,18 @@
+                              AXClippingBehavior::kClipped)
+              .OffsetFromOrigin();
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ 
+ gfx::Rect ComputeAtkTextRangeBoundsRect(AXPlatformNodeAuraLinux& obj,
+                                         int start_offset,
+                                         int end_offset,
+                                         AtkCoordType coordinate_type) {
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+   if (coordinate_type == ATK_XY_PARENT) {
+     return GetUnclippedParentHypertextRangeBoundsRect(obj.GetDelegate(),
+                                                       start_offset, end_offset);
+   }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ 
+   return obj.GetDelegate()->GetHypertextRangeBoundsRect(
+       obj.UnicodeToUTF16OffsetInText(start_offset),
+@@ -1496,6 +1522,7 @@
+   return ToAtkAttributeSet(obj->GetDefaultTextAttributes());
+ }
+ 
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ gboolean ScrollSubstringTo(AtkText* atk_text,
+                            gint start_offset,
+                            gint end_offset,
+@@ -1526,6 +1553,7 @@
+   return obj->ScrollSubstringToPoint(start_offset, end_offset, atk_coord_type,
+                                      x, y);
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ 
+ void Init(AtkTextIface* iface) {
+   iface->get_text = GetText;
+@@ -1550,10 +1578,12 @@
+ 
+   iface->get_string_at_offset = GetStringAtOffset;
+ 
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+   if (SupportsAtkTextScrollingInterface()) {
+     iface->scroll_substring_to = ScrollSubstringTo;
+     iface->scroll_substring_to_point = ScrollSubstringToPoint;
+   }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ }
+ 
+ const GInterfaceInfo Info = {reinterpret_cast<GInterfaceInitFunc>(Init),
+@@ -4416,11 +4446,13 @@
+       extents.Offset(window_origin);
+       break;
+     }
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+     case ATK_XY_PARENT: {
+       gfx::Vector2d parent_origin = -GetParentOriginInScreenCoordinates();
+       extents.Offset(parent_origin);
+       break;
+     }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+   }
+ 
+   return extents;
+@@ -5050,6 +5082,7 @@
+   return HasStringAttribute(ax::mojom::StringAttribute::kContainerLiveStatus);
+ }
+ 
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ void AXPlatformNodeAuraLinux::ScrollToPoint(AtkCoordType atk_coord_type,
+                                             int x,
+                                             int y) {
+@@ -5122,7 +5155,9 @@
+   rect -= rect.OffsetFromOrigin();
+   ScrollNodeRectIntoView(rect, atk_scroll_type);
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+ 
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ std::optional<gfx::Rect>
+ AXPlatformNodeAuraLinux::GetUnclippedHypertextRangeBoundsRect(int start_offset,
+                                                               int end_offset) {
+@@ -5183,6 +5218,7 @@
+ 
+   return true;
+ }
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 32, 0)
+ 
+ void AXPlatformNodeAuraLinux::OnInlineTextBoxesUsed() const {
+   if (IsWebContent()) {
+@@ -5376,8 +5412,10 @@
+   switch (atk_coord_type) {
+     case ATK_XY_WINDOW:
+       return point + GetParentFrameOriginInScreenCoordinates();
++#if defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+     case ATK_XY_PARENT:
+       return point + GetParentOriginInScreenCoordinates();
++#endif  // defined(ATK_CHECK_VERSION) && ATK_CHECK_VERSION(2, 30, 0)
+     case ATK_XY_SCREEN:
+     default:
+       return point;

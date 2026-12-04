@@ -165,6 +165,7 @@ Patch357:       chromium-134-type-mismatch-error.patch
 Patch358:       chromium-rust-clanglib.patch
 Patch359:       chromium-158-el8-aarch64-ifunc.patch
 Patch360:       chromium-158-el8-pidfd_open.patch
+Patch361:       chromium-158-el8-atk-2.28.patch
 
 # Core Rocky Linux 8.10 toolchains (BaseOS / AppStream / PowerTools)
 BuildRequires:  clang >= 19
@@ -409,6 +410,26 @@ rm -rf build/linux/debian_bullseye_amd64-sysroot/ \
 %patch -P 358 -p1 -b .rust-clang_lib
 %patch -P 359 -p1 -b .el8-aarch64-ifunc
 %patch -P 360 -p1 -b .el8-pidfd_open
+%patch -P 361 -p1 -b .el8-atk-2.28
+
+# bytemuck 1.25.x selects its portable-SIMD impls with
+# #[rustversion::before(2026-01-27)] / since(2026-01-27). rustversion treats every
+# stable/beta rustc as older than any nightly date, so the pinned stable Rust
+# 1.100.0 sysroot (RUST_FINAL_VERSION in versions.env) takes the legacy branch that
+# names core::simd::LaneCount, which that release no longer has (E0425/E0405).
+# Gate on the release number instead; revisit if RUST_FINAL_VERSION changes.
+bytemuck_src=third_party/rust/chromium_crates_io/vendor/bytemuck-v1/src
+test -f "$bytemuck_src/zeroable.rs" -a -f "$bytemuck_src/pod.rs"
+if grep -q 'rustversion::\(before\|since\)(2026-01-27)' "$bytemuck_src/zeroable.rs" "$bytemuck_src/pod.rs"; then
+    sed -i -e 's/rustversion::before(2026-01-27)/rustversion::before(1.100)/' \
+           -e 's/rustversion::since(2026-01-27)/rustversion::since(1.100)/' \
+           "$bytemuck_src/zeroable.rs" "$bytemuck_src/pod.rs"
+    echo "bytemuck: rewrote rustversion date gates to 1.100"
+else
+    echo "bytemuck: rustversion date gates already absent; no rewrite"
+fi
+# Fail now, not hours into ninja, if any date gate survives (e.g. a changed upstream date).
+! grep -qE 'rustversion::(before|since)\(20[0-9]{2}-' "$bytemuck_src/zeroable.rs" "$bytemuck_src/pod.rs"
 
 # Normalize Python shebangs to Rocky 8's Python 3.11
 find . -type f -iname "*.py" -exec sed -i '1s=^#! */usr/bin/\(python\|env python\)[23]\?=#!%{chromium_pybin}=' {} +
@@ -454,7 +475,7 @@ if ! grep -q "check_includes_strict" build/config/BUILDCONFIG.gn; then
     sed -i '1i # Disable gn strict include checking\ncheck_includes_strict = false\n' build/config/BUILDCONFIG.gn
 fi
 
-# Stage pre-bootstrapped Rust 1.100 nightly sysroot + Crubit binary from toolchain container
+# Stage pre-bootstrapped Rust 1.100 stable (RUSTC_BOOTSTRAP) sysroot + Crubit binary from toolchain container
 # and unpack Crubit's runtime support sources (//build/rust/crubit/BUILD.gn -> support/BUILD.gn).
 ln -sf /usr/bin/rustfmt %{toolchain_root}/bin/rustfmt
 mkdir -p third_party/rust-toolchain/crubit/bin \

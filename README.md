@@ -63,6 +63,8 @@ Before pushing changes to GitHub Actions, validate scripts (`ShellCheck`), `chro
 1. **Toolchain image:** Run the **Build Toolchain Image** workflow (`.github/workflows/toolchain.yml`) once to publish `ghcr.io/<owner>/chromium-rocky8-toolchain:latest`.
 2. **Runner sizing:** Set the repository variable `BUILD_RUNNER` (Settings → Secrets and variables → Actions → Variables) to a larger runner label (e.g., `ubuntu-latest-16-cores` or `self-hosted`). If unset, `build-chromium.yml` falls back to `ubuntu-latest` with disk cleanup, swap, and low-RAM link settings (`CHROMIUM_ENABLE_CFI=0`).
 3. **Chromium build:** Trigger **Build Chromium RPMs (Rocky 8)** manually (`workflow_dispatch`, optionally passing a specific version or `latest`), or let the scheduled check build new Stable releases automatically.
+   Default and scheduled runs build `x86_64` only (arm support is dropped for now). Dispatch with `architectures=all` or `aarch64` to include ARM.
+   For diagnostic runs, dispatch with `keep_going=true` (ninja `-k 0`, keeps compiling past failures so the log lists every broken target in the first failing ninja invocation; C/C++ successes are kept in ccache) and `publish_release=false` (avoids cutting a GitHub Release and tag). A `keep_going` run that reaches the 290-minute soft timeout still auto-continues; failed targets appear only as `FAILED:` lines in the build log.
 
 ## Syncing Fedora Patches
 
